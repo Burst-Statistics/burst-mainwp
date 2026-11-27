@@ -10,12 +10,14 @@
 		"postcss-remove-layers.mjs",
 		"tailwind.animations.mjs",
 		"webpack.dev.js",
-		"webpack.prod.js"
+		"webpack.prod.js",
+		".storybook/**"
 	],
 	"ignoreDependencies": [
 		"@nivo/text",
 		"@react-spring/web",
 		"@wordpress/babel-plugin-import-jsx-pragma",
+		"@wordpress/blocks",
 		"@wordpress/data",
 		"@wordpress/editor",
 		"@wordpress/plugins",
@@ -72,6 +74,10 @@
 		{
 			"file": "src/components/Pages/PageRevisions/PageRevisionsList.tsx",
 			"exports": ["formatRevisionDate"]
+		},
+		{
+			"file": "src/utils/Icon.tsx",
+			"exports": ["ICON_NAMES"]
 		}
 	],
 	"duplicates": {
@@ -116,7 +122,14 @@
 			"src/components/Common/ChatAssistantModal.tsx",
 			"src/components/Common/SettingsNavigationItem.jsx",
 			"src/components/Common/SubNavigation/SubNavigationItem.jsx",
-			"src/components/Statistics/SearchConsoleBlock.tsx"
+			"src/components/Statistics/SearchConsoleBlock.tsx",
+			"src/components/Editor/BurstEditorSidebar.tsx",
+			"src/components/Editor/ContentIdeasTab.tsx",
+			"src/components/Editor/ContentRecommendationsSettingsModal.tsx",
+			"src/components/Editor/EditorCanvasNotice.tsx",
+			"src/components/Editor/CreateDraftModal.tsx",
+			"src/components/SearchTerms/columns.tsx",
+			"src/components/SearchTerms/smartMatchSummaryData.ts"
 		]
 	}
 }

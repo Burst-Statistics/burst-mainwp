@@ -1,4 +1,5 @@
 import {__} from '@wordpress/i18n';
+import {createInterpolateElement} from '@wordpress/element';
 import React, {useMemo} from 'react';
 import SelectInput from '@/components/Inputs/SelectInput';
 import {useWizardStore} from '@/store/reports/useWizardStore';
@@ -62,6 +63,77 @@ export const Schedule = () => {
         return getParsedDateRangeValue( reportDateRange as string );
     }, [ reportDateRange, getParsedDateRangeValue ]);
 
+    // Each frequency gets its own full sentence, so translations can order and
+    // inflect the words around the selects instead of gluing fixed pieces together.
+    const scheduleSentences: Record<FrequencyType, string> = {
+
+        /* translators: <frequency />: frequency select, <time />: time select. */
+        daily: __( 'Deliver <frequency /> at <time />', 'burst-mainwp' ),
+
+        /* translators: <frequency />: frequency select, <day />: weekday select, <time />: time select. */
+        weekly: __( 'Deliver <frequency /> on every <day /> at <time />', 'burst-mainwp' ),
+
+        /* translators: <frequency />: frequency select, <week />: first/second/third/last select, <day />: weekday select, <time />: time select. */
+        monthly: __( 'Deliver <frequency /> on the <week /> <day /> of the month at <time />', 'burst-mainwp' )
+    };
+    const scheduleSentence = scheduleSentences[ frequency as FrequencyType ] ?? scheduleSentences.daily;
+
+    const scheduleElements = {
+        frequency: (
+            <span className="font-normal">
+                <SelectInput
+                    value={frequency}
+                    onChange={( value ) => {
+                        if ( 'daily' === value ) {
+                            setDayOfWeek( undefined );
+                            setWeekOfMonth( undefined );
+                        } else if ( 'weekly' === value ) {
+                            setWeekOfMonth( undefined );
+                            setDayOfWeek( 'monday' );
+                        } else if ( 'monthly' === value ) {
+                            setWeekOfMonth( 1 );
+                            setDayOfWeek( 'monday' );
+                        }
+
+                        setFrequency( value as FrequencyType );
+                    }}
+                    options={frequencyOptions}
+                />
+            </span>
+        ),
+        week: (
+            <span className="font-normal">
+                <SelectInput
+                    value={'' + weekOfMonth}
+                    onChange={( value ) =>
+                        setWeekOfMonth( parseInt( value ) as WeekOfMonthType )
+                    }
+                    options={monthlyOptions}
+                />
+            </span>
+        ),
+        day: (
+            <span className="font-normal">
+                <SelectInput
+                    value={dayOfWeek!}
+                    onChange={( value ) =>
+                        setDayOfWeek( value as DayOfWeekType )
+                    }
+                    options={dayOptions}
+                />
+            </span>
+        ),
+        time: (
+            <span className="font-normal">
+                <SelectInput
+                    value={sendTime}
+                    onChange={( value ) => setSendTime( value )}
+                    options={timeOptions}
+                />
+            </span>
+        )
+    };
+
     return (
         <>
             <FieldWrapper
@@ -101,71 +173,8 @@ export const Schedule = () => {
                     inputId="report-schedule"
                     context={''}
                 >
-                    <div className="flex flex-wrap items-center gap-3 text-sm">
-						<span className="text-base font-semibold">
-							{__( 'Deliver', 'burst-mainwp' )}
-						</span>
-
-                        <SelectInput
-                            value={frequency}
-                            onChange={( value ) => {
-                                if ( 'daily' === value ) {
-                                    setDayOfWeek( undefined );
-                                    setWeekOfMonth( undefined );
-                                } else if ( 'weekly' === value ) {
-                                    setWeekOfMonth( undefined );
-                                    setDayOfWeek( 'monday' );
-                                } else if ( 'monthly' === value ) {
-                                    setWeekOfMonth( 1 );
-                                    setDayOfWeek( 'monday' );
-                                }
-
-                                setFrequency( value as FrequencyType );
-                            }}
-                            options={frequencyOptions}
-                        />
-
-                        {
-                            ( 'monthly' === frequency || 'weekly' === frequency ) && (
-                                <span className="text-base font-semibold">
-									{__( 'on every', 'burst-mainwp' )}
-								</span>
-                            )
-                        }
-
-                        {
-                            'monthly' === frequency && (
-                                <SelectInput
-                                    value={'' + weekOfMonth!}
-                                    onChange={( value ) =>
-                                        setWeekOfMonth( parseInt( value ) as WeekOfMonthType )
-                                    }
-                                    options={monthlyOptions}
-                                />
-                            )
-                        }
-
-                        {
-                            'daily' !== frequency && (
-                                <SelectInput
-                                    value={dayOfWeek!}
-                                    onChange={( value ) =>
-                                        setDayOfWeek( value as DayOfWeekType )
-                                    }
-                                    options={dayOptions}
-                                />
-                            )
-                        }
-
-                        <span className="text-base font-semibold">
-							{__( 'at', 'burst-mainwp' )}
-						</span>
-
-                        <SelectInput
-                            value={sendTime}
-                            onChange={( value ) => setSendTime( value )}
-                            options={timeOptions}
-                        />
+                    <div className="flex flex-wrap items-center gap-3 text-base font-semibold">
+                        {createInterpolateElement( scheduleSentence, scheduleElements )}
                     </div>
 
                 </FieldWrapper>
