@@ -1,5 +1,5 @@
 import { forwardRef } from 'react';
-import { __, sprintf, _n } from '@wordpress/i18n';
+import { __, _x, sprintf, _n } from '@wordpress/i18n';
 import { addQueryArgs } from '@wordpress/url';
 import ButtonInput from '@/components/Inputs/ButtonInput';
 import TextInput from '@/components/Inputs/TextInput';
@@ -302,7 +302,7 @@ const LicenseStatusCard: React.FC<LicenseStatusCardProps> = ({
 				text: sprintf(
 
 					/* translators: %d: number of days remaining */
-					__( 'Trial - %d days remaining', 'burst-mainwp' ),
+					_n( 'Trial - %d day remaining', 'Trial - %d days remaining', trialRemainingDays, 'burst-mainwp' ),
 					trialRemainingDays
 				),
 				color: 'text-green-700'
@@ -346,7 +346,7 @@ const LicenseStatusCard: React.FC<LicenseStatusCardProps> = ({
 				};
 			case 'failing':
 				return {
-					text: __( 'Payment failed - Axtion required', 'burst-mainwp' ),
+					text: __( 'Payment failed - Action required', 'burst-mainwp' ),
 					color: 'text-red'
 				};
 			default:
@@ -461,7 +461,7 @@ const LicenseStatusCard: React.FC<LicenseStatusCardProps> = ({
 						)}
 					>
 						{isActive ?
-							__( 'Active', 'burst-mainwp' ) :
+							_x( 'Active', 'license status', 'burst-mainwp' ) :
 							__( 'Inactive', 'burst-mainwp' )
 						}
 					</span>

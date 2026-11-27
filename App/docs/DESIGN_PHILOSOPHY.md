@@ -58,7 +58,7 @@ Maps product principles to code in `includes/Admin/App/`.
 
 - **Semantic text:** `text-text-black`, `text-text-gray`, `text-text-gray-light`
 - **Surfaces:** `bg-white`, `bg-gray-50`, `bg-gray-100`, `border-gray-200`
-- **Gray scale:** `gray-50` through `gray-900` in `tailwind.config.mjs`
+- **Gray scale:** `gray-50` through `gray-950` in [`src/styles/theme/tokens.css`](../src/styles/theme/tokens.css), the single source of truth for all color, type, shadow and z-index tokens. Dark mode overrides live in `dark-scope-tokens.css`. Browse them in Storybook under Foundations.
 - **Brand accent (sparingly):** `text-primary`, `bg-primary`, `text-blue` — not for decoration
 - **Charts:** `src/components/Statistics/insightsConfig.js` and domain-specific color maps; multi-color OK when series need distinction
 
@@ -83,6 +83,7 @@ Use before merging UI changes:
 - [ ] Are colors from the design system (not ad hoc)?
 - [ ] No new vanity metrics or chart types without product justification?
 - [ ] Are all displayed values formatted via `formatting.ts`?
+- [ ] Does every new or changed component have an up-to-date `ComponentName.stories.tsx` next to it?
 
 ### Reference components
 

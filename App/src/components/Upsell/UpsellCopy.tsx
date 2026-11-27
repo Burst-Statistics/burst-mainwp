@@ -82,6 +82,53 @@ const upsellConfigs: UpsellConfigsProps = {
 			}
 		}
 	},
+	ai_crawlers: {
+		upgradePlan: {
+			header: __( 'See which AI bots read your site', 'burst-mainwp' ),
+			subTitle: __(
+				'Count requests from ChatGPT, Claude, Perplexity and other AI bots, split into training, answer indexing and live fetches for a user. Available in Burst Pro.',
+				'burst-mainwp'
+			),
+			licenseInsufficient: __(
+				'Your current license does not include AI crawler tracking.',
+				'burst-mainwp'
+			)
+		},
+		testID: 'ai-crawlers-upsell-copy-v1',
+		variations: {
+			A: {
+				utm_medium: 'ai-crawlers-upsell-variation-a',
+				title: __(
+					'See which AI bots read your site',
+					'burst-mainwp'
+				),
+				description: '',
+				bullets: [
+					{
+						icon: 'world',
+						text: __(
+							'Split by purpose: Training, answer indexing and live fetches for a user.',
+							'burst-mainwp'
+						)
+					},
+					{
+						icon: 'circle-check',
+						text: __(
+							'Verified bots: Checked against the IP addresses AI vendors publish.',
+							'burst-mainwp'
+						)
+					},
+					{
+						icon: 'goals',
+						text: __(
+							'Cited pages: See which pages AI assistants fetch to answer questions.',
+							'burst-mainwp'
+						)
+					}
+				]
+			}
+		}
+	},
 	sources: {
 		upgradePlan: {
 			header: __( 'See which sources actually bring visitors', 'burst-mainwp' ),

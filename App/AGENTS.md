@@ -49,7 +49,7 @@ After UI/CSS changes: run `build:css` to refresh the stylesheet. `build/` is git
 
 ## Styling and i18n
 
-- Tailwind tokens from `src/styles/theme/tokens.css` and `tailwind.config.mjs`. Text: `text-text-black`, `text-text-gray`, `text-text-gray-light`. Surfaces: `bg-white`, `bg-gray-50`, `border-gray-200`
+- Tailwind tokens from `src/styles/theme/tokens.css` (Tailwind v4 `@theme`, the single source of truth; dark overrides in `dark-scope-tokens.css`). Text: `text-text-black`, `text-text-gray`, `text-text-gray-light`. Surfaces: `bg-white`, `bg-gray-50`, `border-gray-200`
 - No ad hoc hex values, `slate-*` or `zinc-*`
 - Every string goes through `__( 'Visitors', 'burst-statistics' )` from `@wordpress/i18n`. Never hardcode user-facing text
 - Wording follows the "UI copy" register in `guidelines/voice.md` (repo root): sentence case, conclusion-first titles, plain words, no em dashes
@@ -87,6 +87,7 @@ Before merging UI work:
 - [ ] The primary metric dominates the block
 - [ ] Numbers, dates and currency use `src/utils/formatting.ts`
 - [ ] Every string uses `__()`
+- [ ] New or changed components have a `ComponentName.stories.tsx` next to them (`npm run storybook`)
 
 ## New features
 
@@ -98,13 +99,14 @@ Use **[docs/FEATURE_TEMPLATE.md](docs/FEATURE_TEMPLATE.md)**.
 | ------- | ----- |
 | Route + blocks | `src/routes/statistics.jsx` |
 | Query + API + store | `InsightsBlock.js`, `getInsightsData.ts` |
-| Settings field | `config/fields.php`, `Field.jsx` |
+| Settings field | `config/fields.php`, `Field.jsx`. Mirror field changes in `.storybook/fixtures/settingsPages.ts` |
 | Stat + explanation | `ExplanationAndStatsItem.js` |
 | Formatting | `src/utils/formatting.ts` |
 
 ## Testing
 
 - E2E: `tests/e2e/specs/hasDashboard.spec.js`, reporting, goals specs. Suggest to add e2e tests after creating something.
+- Storybook: `npm run storybook`. New UI gets a `*.stories.tsx` next to the component; page stories live in `.storybook/pages/`. A new dashboard endpoint needs tour mock data in `components/Tour/tourMockData.js` so both the tour and Storybook render it
 - Unit: `npm run test` runs the `*.test.ts` files listed in `package.json`. Add new test files to that list
 - PHP changes may need `tests/phpunit/`
 
