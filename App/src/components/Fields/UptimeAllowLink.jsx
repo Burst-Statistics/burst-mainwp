@@ -7,7 +7,7 @@ import { __ } from '@wordpress/i18n';
  */
 const UptimeAllowLink = () => (
 	<a
-		href="https://burst-statistics.com/guides/allow-burst-uptime-monitor/"
+		href="https://burst-statistics.com/guides/uptime-checks-blocked/"
 		target="_blank"
 		rel="noopener noreferrer"
 		className="mt-1 inline-block text-xs text-primary underline hover:text-primary-800"
