@@ -78,9 +78,13 @@ export const Schedule = () => {
     };
     const scheduleSentence = scheduleSentences[ frequency as FrequencyType ] ?? scheduleSentences.daily;
 
+    // Each select keeps its own key. The sentence differs per frequency, and
+    // without keys React reuses the select at the same position for another
+    // field (the time select becomes the day select). Inside the wizard form
+    // that reused select loses its value and shows the placeholder.
     const scheduleElements = {
         frequency: (
-            <span className="font-normal">
+            <span key="frequency" className="font-normal">
                 <SelectInput
                     value={frequency}
                     onChange={( value ) => {
@@ -102,7 +106,7 @@ export const Schedule = () => {
             </span>
         ),
         week: (
-            <span className="font-normal">
+            <span key="week" className="font-normal">
                 <SelectInput
                     value={'' + weekOfMonth}
                     onChange={( value ) =>
@@ -113,7 +117,7 @@ export const Schedule = () => {
             </span>
         ),
         day: (
-            <span className="font-normal">
+            <span key="day" className="font-normal">
                 <SelectInput
                     value={dayOfWeek!}
                     onChange={( value ) =>
@@ -124,7 +128,7 @@ export const Schedule = () => {
             </span>
         ),
         time: (
-            <span className="font-normal">
+            <span key="time" className="font-normal">
                 <SelectInput
                     value={sendTime}
                     onChange={( value ) => setSendTime( value )}
