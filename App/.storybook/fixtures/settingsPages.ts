@@ -179,8 +179,8 @@ export const SETTINGS_FIELDS: SettingsField[] = [
 		menu_id: 'general',
 		group_id: 'privacy',
 		type: 'checkbox',
-		label: 'Honor \'Do Not Track\' requests',
-		context: 'Stop tracking visitors who have \'Do Not Track\' or Global Privacy Control enabled in their browser.',
+		label: 'Honor Global Privacy Control',
+		context: 'Stop tracking visitors whose browser sends a Global Privacy Control or Do Not Track signal.',
 		default: false
 	},
 

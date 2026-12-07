@@ -1,6 +1,6 @@
 {
 	"$schema": "https://raw.githubusercontent.com/fallow-rs/fallow/main/schema.json",
-	"entry": ["src/index.tsx", "src/editor.tsx"],
+	"entry": ["src/index.tsx", "src/editor.tsx", "src/campaign-posts.tsx", "src/network/index.tsx"],
 	"ignorePatterns": [
 		"build/**",
 		"dist/**",
@@ -73,7 +73,7 @@
 		},
 		{
 			"file": "src/components/Pages/PageRevisions/PageRevisionsList.tsx",
-			"exports": ["formatRevisionDate"]
+			"exports": ["formatRevisionDate", "formatRevisionAuthors"]
 		},
 		{
 			"file": "src/utils/Icon.tsx",
