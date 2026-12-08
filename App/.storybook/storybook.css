@@ -1,0 +1,6 @@
+/* The app stylesheet plus the classes that only stories use. The app build
+	excludes `*.stories.tsx` from its sources, so Storybook compiles its own copy. */
+@import "../src/styles/tailwind.css";
+
+@source "../src/**/*.stories.tsx";
+@source "./**/*.{ts,tsx,mdx}";

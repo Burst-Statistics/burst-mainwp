@@ -1,4 +1,5 @@
 import { generateCsv, type CsvOutput, type mkConfig } from 'export-to-csv';
+import { neutralizeCsvCell } from '@/utils/neutralizeCsvCell';
 
 // fallow-ignore-next-line complexity
 const flattenObject = ( obj: any, parentKey = '', result: Record<string, any> = {}) => { // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -11,7 +12,7 @@ const flattenObject = ( obj: any, parentKey = '', result: Record<string, any> = 
 		} else if ( 'object' === typeof value && ! Array.isArray( value ) ) {
 			flattenObject( value, newKey, result );
 		} else {
-			result[newKey] = value;
+			result[newKey] = neutralizeCsvCell( value );
 		}
 	}
 

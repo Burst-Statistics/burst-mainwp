@@ -200,7 +200,14 @@ test( 'products table adds up to the Sales block totals', () => {
 	const sales = ( mock( 'burst/v1/data/ecommerce/sales' ).data as { revenue: { current: { total_revenue: number; total_orders: number } } }).revenue.current;
 	assert.deepStrictEqual( table.columns.map( ( c ) => c.id ), [ 'product', 'sales', 'revenue' ]);
 	assert.strictEqual( table.data.length, 4 );
-	assert.strictEqual( sum( table.data, 'revenue' ), sales.total_revenue );
+
+	// Currency metrics carry { value, currency }, as the real endpoint returns them.
+	const revenues = table.data.map( ( row ) => row.revenue as unknown as { value: number; currency: string });
+	for ( const revenue of revenues ) {
+		assert.strictEqual( revenue.currency, 'USD' );
+		assert.strictEqual( typeof revenue.value, 'number' );
+	}
+	assert.strictEqual( revenues.reduce( ( total, revenue ) => total + revenue.value, 0 ), sales.total_revenue );
 	assert.strictEqual( sum( table.data, 'sales' ), sales.total_orders );
 });
 
@@ -305,4 +312,13 @@ test( 'world map drills down into states for a country', () => {
 test( 'the same request gives the same response', () => {
 	const path = withFilters( datatable( 'statistics_referrers', [ 'source', 'visitors' ], '&group_by[]=source' ), { device_id: 'mobile' });
 	assert.deepStrictEqual( mock( path ), mock( path ) );
+});
+
+test( 'goal hook suggestions are mocked during tour mode', () => {
+	const hooks = mock( 'burst/v1/goals/hooks?nonce=a&search=woo' ) as unknown as {
+		request_success: boolean;
+		hooks: string[];
+	};
+	assert.strictEqual( hooks.request_success, true );
+	assert.ok( hooks.hooks.every( ( h ) => h.includes( 'woo' ) ) );
 });

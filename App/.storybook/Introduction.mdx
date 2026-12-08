@@ -1,0 +1,39 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+
+<Meta title="Introduction" />
+
+# Burst design system
+
+The components, tokens and patterns of the Burst Statistics admin app (`includes/Admin/App`). Every story renders the real component with the real compiled Tailwind CSS, so what you see here is what ships.
+
+## Principles
+
+- **Clarity over decoration.** If an element does not help a decision, remove it.
+- **Gray foundation.** Hierarchy comes from space, size and weight. Color marks meaning: an action, a state, a data series.
+- **Conclusion-first titles.** "Search brings in most visitors", not "Sources".
+- **Progressive disclosure.** Definitions in tooltips, detail in popovers and modals, setup in wizards.
+- **Honest charts.** Flat 2D, colors from the domain config, Nivo for new charts.
+
+The full reasoning lives in `docs/DESIGN_PHILOSOPHY.md`.
+
+## Rules for new UI
+
+- Build blocks from `Block`, `BlockHeadingStandard`, `BlockContent` and `BlockFooter`.
+- Use tokens from `src/styles/theme/tokens.css`. No ad hoc hex values, `slate-*` or `zinc-*`.
+- Format numbers, dates and currency with `src/utils/formatting.ts`.
+- Wrap every user-facing string in `__()` from `@wordpress/i18n`. UI copy follows `guidelines/voice.md`: sentence case, plain words, no em dashes.
+
+## Using this Storybook
+
+- `npm run storybook` compiles Tailwind in watch mode and starts Storybook on port 6006.
+- Use the **Theme** toolbar button to check every component in dark mode.
+- Use the **License** toolbar button (Free, Pro, Agency) to see Pro badges, locked fields and upgrade overlays, or the unlocked state.
+- **Fields › Settings pages** renders the real settings pages from the definitions in `.storybook/fixtures/settingsPages.ts`. Conditional fields, recommended badges and validation work; Save logs the changed values in the Actions panel.
+- **Fields › Field types** shows each field type on its own, including its error state.
+- **Dashboards** renders the real dashboard pages and blocks (Overview, Insights, Sources, Engagement, Sales, Subscriptions, Page detail) with the product tour's mock data from `components/Tour/tourMockData.js`. Date pickers, metric pickers and click-to-filter work against an in-memory URL.
+- **Charts** holds the building blocks every block uses: stat rows, legends, tooltips, empty and error states. **Foundations › Colors › Data colors** shows the series colors.
+- Requests the tour data doesn't cover are answered with an empty success, so those components show their empty state.
+- The **Accessibility** panel runs axe on the current story.
+- Add a `ComponentName.stories.tsx` next to the component when you build or change one. Page stories live in `.storybook/pages/`, because `src/routes/` is file-based routing and would treat a stories file as a route.
+- A new dashboard block needs tour mock data for its endpoint in `tourMockData.js`; that keeps both the product tour and Storybook working.
+- When you add or change a field in `config/fields.php`, update `.storybook/fixtures/settingsPages.ts` too.

@@ -3,9 +3,9 @@ Contributors: hesseldejong, RogierLankhorst, sh4lin, parthnvaswani
 Donate link: paypal.me/Burststatistics
 Tags: analytics, statistics, mainwp, burst, dashboard
 Requires at least: 6.6
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 1.2.0
+Stable tag: 1.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -63,6 +63,15 @@ No. No external account is needed for this extension itself. A Burst Pro license
 
 == Changelog ==
 
+= 1.3.0 =
+* Release date: December 8th 2026
+* New: Burst report tokens now work in MainWP Pro Reports: insert them from the token list, and a Burst Statistics Performance Report is added to start from.
+* Improvement: updated the bundled Burst dashboard app to the latest Burst release (Burst 3.7.7).
+
+= 1.2.1 =
+* Release date: November 27th 2026
+* Improvement: updated the bundled Burst dashboard app to the latest Burst release (Burst 3.7.6).
+
 = 1.2.0 =
 * Release date: November 11th 2026
 * New: MainWP Pro Reports and Client Reports can include Burst statistics through Burst report tokens.
@@ -94,7 +103,7 @@ No. No external account is needed for this extension itself. A Burst Pro license
 
 = 1.0.2 =
 * Release date: August 18th 2026
-* Improvement: updated the bundled Burst dashboard app to the latest Burst release.
+* Improvement: updated the bundled Burst dashboard app to the latest Burst release (Burst 3.7.6).
 * Improvement: multi-select support for filters, matching the updated dashboard.
 * Fix: moved the world map, country maps, and flag assets to the plugin's assets directory, restoring the geo statistics visuals in the dashboard.
 

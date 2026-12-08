@@ -1,7 +1,14 @@
 /* Dark mode variant: activated when #burst-statistics, #burst-mainwp, or .burst has the .dark class. */
 @custom-variant dark (&:is(#burst-statistics.dark *, #burst-mainwp.dark *, .burst.dark *));
+@custom-variant network-phone (&:where(.burst-network.is-phone *));
+@custom-variant network-tablet (&:where(.burst-network.is-tablet *));
+@custom-variant network-compact (&:where(.burst-network.is-compact *));
 
 @source "../**/*.{js,jsx,ts,tsx}";
+
+/* Stories only render in Storybook, which adds them back in
+	`.storybook/storybook.css`, so their classes stay out of the shipped CSS. */
+@source not "../**/*.stories.tsx";
 
 @import "./theme/tokens.css";
 @import "./theme/dark-scope-tokens.css";
@@ -67,6 +74,11 @@
 	color: #16a34a !important;
 	display: inline-block !important;
 	flex-shrink: 0 !important;
+}
+.burst-editor-sidebar .burst,
+.burst-editor-setting-panel .burst {
+	margin: 0 !important;
+	margin-left: 0 !important;
 }
 .mainwp-ui #burst-statistics,
 .mainwp-ui #burst-mainwp {

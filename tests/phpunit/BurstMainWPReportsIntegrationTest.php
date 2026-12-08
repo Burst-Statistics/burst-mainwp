@@ -187,6 +187,7 @@ class Burst_MainWP_Test_Wpdb {
 	}
 }
 
+require_once dirname( __DIR__, 2 ) . '/class/class-api.php';
 require_once dirname( __DIR__, 2 ) . '/class/class-reports-integration.php';
 
 class BurstMainWPReportsIntegrationTest extends TestCase {
@@ -209,6 +210,7 @@ class BurstMainWPReportsIntegrationTest extends TestCase {
 
 	public function test_hooks_are_registered(): void {
 		$this->assertTrue( (bool) has_filter( 'mainwp_pro_reports_custom_tokens' ) );
+		$this->assertTrue( (bool) has_filter( 'mainwp_pro_reports_filter_report_content' ) );
 		$this->assertTrue( (bool) has_filter( 'mainwp_client_reports_custom_tokens' ) );
 		$this->assertTrue( (bool) has_filter( 'mainwp_client_reports_tokens_groups' ) );
 		$this->assertTrue( (bool) has_filter( 'mainwp_client_reports_tokens_nav_top' ) );
@@ -544,5 +546,277 @@ class BurstMainWPReportsIntegrationTest extends TestCase {
 
 		$this->assertCount( 1, $wpdb->queries );
 		unset( $test_options['_transient_burst_mainwp_client_reports_missing'] );
+	}
+
+	public function test_pro_reports_template_content_resolves_tokens_even_when_subject_has_none(): void {
+		$report = (object) [
+			'id'        => 7,
+			'subject'   => 'Report for [client.site.name]',
+			'date_from' => 1727740800, // 2024-10-01
+			'date_to'   => 1730332800, // 2024-10-31
+		];
+
+		$templ_content = '<div class="intro"><p>[burst.visitors]</p></div>';
+		$result        = $this->integration->filter_pro_reports_tokens(
+			[ '[other]' => 'ok' ],
+			$report,
+			[ 'id' => 5 ],
+			$templ_content
+		);
+
+		$this->assertArrayHasKey( '[burst.visitors]', $result );
+		$this->assertSame( '2024-10-01', $result['[burst.startdate]'] );
+		$this->assertSame( '2024-10-31', $result['[burst.enddate]'] );
+		$this->assertSame( 'ok', $result['[other]'] );
+	}
+
+	public function test_pro_reports_template_content_skips_when_neither_template_nor_meta_has_burst_tokens(): void {
+		$initial_tokens = [ '[client.site.name]' => 'Example' ];
+		$report         = (object) [
+			'id'        => 8,
+			'subject'   => 'Monthly Care Report',
+			'intro'     => 'Report body has [burst.pageviews], but email template does not',
+			'date_from' => 1727740800,
+			'date_to'   => 1730332800,
+		];
+
+		$result = $this->integration->filter_pro_reports_tokens(
+			$initial_tokens,
+			$report,
+			[ 'id' => 5 ],
+			'<html><body>Hi there</body></html>'
+		);
+
+		$this->assertSame( $initial_tokens, $result );
+	}
+
+	public function test_pro_reports_handles_string_and_invalid_period_inputs_and_unsaved_report_clearing(): void {
+		// String Y-m-d H:i:s dates (passed by MainWP_Pro_Reports_Hooks::hook_generate_content).
+		$returned = $this->integration->capture_pro_reports_period(
+			'<p>[burst.visitors]</p>',
+			false,
+			[ 'id' => 15 ],
+			'2024-09-01 00:00:00',
+			'2024-09-30 23:59:59',
+			''
+		);
+		$this->assertSame( '<p>[burst.visitors]</p>', $returned );
+
+		$first_result = $this->integration->filter_pro_reports_tokens(
+			[],
+			false,
+			[ 'id' => 15 ],
+			'<p>[burst.visitors]</p>'
+		);
+		$this->assertSame( '2024-09-01', $first_result['[burst.startdate]'] );
+		$this->assertSame( '2024-09-30', $first_result['[burst.enddate]'] );
+
+		// report_id === 0 must be cleared after consumption so a later unsaved report with explicit dates does not inherit it.
+		$later_report = (object) [
+			'id'        => 0,
+			'intro'     => '<p>[burst.visitors]</p>',
+			'date_from' => 1727740800, // 2024-10-01
+			'date_to'   => 1730332800, // 2024-10-31
+		];
+		$later_result = $this->integration->filter_pro_reports_tokens( [], $later_report, [ 'id' => 15 ], null );
+		$this->assertSame( '2024-10-01', $later_result['[burst.startdate]'] );
+		$this->assertSame( '2024-10-31', $later_result['[burst.enddate]'] );
+
+		// Invalid/false strtotime() results and non-string template HTML must not throw TypeError.
+		$false_result = $this->integration->capture_pro_reports_period(
+			false,
+			(object) [ 'id' => 16 ],
+			[ 'id' => 15 ],
+			false,
+			null,
+			null
+		);
+		$this->assertFalse( $false_result );
+
+		// Negative numeric IDs must not be accepted as valid child sites.
+		$this->assertSame(
+			[ '[keep]' => '1' ],
+			$this->integration->filter_pro_reports_tokens( [ '[keep]' => '1' ], null, -5 )
+		);
+	}
+
+	public function test_pro_reports_intro_and_custom_pdf_filename_int_website_resolve_tokens(): void {
+		$report = (object) [
+			'id'                   => 9,
+			'subject'              => 'Report for [client.site.name]',
+			'custom_pdf_file_name' => 'burst-[burst.startdate]-[burst.enddate]',
+			'date_from'            => 1727740800,
+			'date_to'              => 1730332800,
+		];
+
+		// MainWP_Pro_Reports_Pdf::get_pdf_filename passes integer $site_id and '' as $templ_content.
+		$result = $this->integration->filter_pro_reports_tokens( [], $report, 42, '' );
+
+		$this->assertSame( '2024-10-01', $result['[burst.startdate]'] );
+		$this->assertSame( '2024-10-31', $result['[burst.enddate]'] );
+
+		// Pro Reports filter_report_content captures overridden custom range (e.g. scheduled previous month).
+		$this->integration->capture_pro_reports_period(
+			'<p>[burst.pageviews]</p>',
+			$report,
+			[ 'id' => 42 ],
+			1725148800, // 2024-09-01
+			1727654400  // 2024-09-30
+		);
+
+		$scheduled_result = $this->integration->filter_pro_reports_tokens(
+			[],
+			$report,
+			[ 'id' => 42 ],
+			'<p>[burst.pageviews]</p>'
+		);
+
+		$this->assertSame( '2024-09-01', $scheduled_result['[burst.startdate]'] );
+		$this->assertSame( '2024-09-30', $scheduled_result['[burst.enddate]'] );
+	}
+
+	public function test_print_tinymce_token_scripts_outputs_pro_reports_modal_items(): void {
+		foreach ( [ 'report', 'edit_report' ] as $tab ) {
+			$_GET['page'] = 'Extensions-Mainwp-Pro-Reports-Extension';
+			$_GET['tab']  = $tab;
+
+			ob_start();
+			$this->integration->print_tinymce_token_scripts();
+			$output = ob_get_clean();
+
+			$this->assertStringContainsString( '#mainwp-pro-reports-insert-tokens-modal', $output );
+			$this->assertStringContainsString( 'pro-reports-edit-insert-token', $output );
+			$this->assertStringContainsString( 'burst-pro-reports-token-items', $output );
+			$this->assertStringContainsString( '[burst.visitors]', $output );
+			$this->assertStringContainsString( '[burst.top.pages]', $output );
+			$this->assertStringContainsString( '[burst.ai.summary]', $output );
+		}
+
+		// Empty tab renders the reports list in Pro Reports, not the token editor modal.
+		$_GET['page'] = 'Extensions-Mainwp-Pro-Reports-Extension';
+		$_GET['tab']  = '';
+
+		ob_start();
+		$this->integration->print_tinymce_token_scripts();
+		$empty_tab_output = ob_get_clean();
+		$this->assertEmpty( $empty_tab_output );
+
+		unset( $_GET['page'], $_GET['tab'] );
+	}
+
+	public function test_maybe_seed_starter_templates_seeds_pro_reports_when_active(): void {
+		global $wpdb, $test_options;
+
+		$prev_wpdb = $wpdb;
+		if ( ! defined( 'MAINWP_PRO_REPORTS_PLUGIN_FILE' ) ) {
+			define( 'MAINWP_PRO_REPORTS_PLUGIN_FILE', '/tmp/mainwp-pro-reports-extension.php' );
+		}
+
+		$pro_wpdb = new class() {
+			public $prefix  = 'wp_';
+			public $inserts = [];
+			public $queries = [];
+
+			public function prepare( $query, ...$args ) {
+				return vsprintf( str_replace( '%s', "'%s'", $query ), $args );
+			}
+
+			public function get_var( $query ) {
+				$this->queries[] = $query;
+				if ( str_contains( $query, 'SHOW TABLES LIKE' ) && str_contains( $query, 'wp_mainwp_pro_reports' ) ) {
+					return 'wp_mainwp_pro_reports';
+				}
+				return null;
+			}
+
+			public function insert( $table, $data ) {
+				$this->inserts[] = [
+					'table' => $table,
+					'data'  => $data,
+				];
+				return 1;
+			}
+		};
+
+		try {
+			$wpdb                                                = $pro_wpdb;
+			$test_options['burst_mainwp_starter_report_created'] = 1;
+			unset( $test_options['burst_mainwp_pro_starter_report_created'] );
+			unset( $test_options['_transient_burst_mainwp_pro_reports_missing'] );
+
+			$this->integration->maybe_seed_starter_templates();
+
+			$this->assertSame( 1, $test_options['burst_mainwp_pro_starter_report_created'] );
+			$this->assertCount( 1, $pro_wpdb->inserts );
+			$inserted = $pro_wpdb->inserts[0];
+			$this->assertSame( 'wp_mainwp_pro_reports', $inserted['table'] );
+			$this->assertSame( 'Burst Statistics Performance Report', $inserted['data']['title'] );
+			$this->assertSame( 'pro-report-default.php', $inserted['data']['template'] );
+			$this->assertSame( 'pro-report-email-default.php', $inserted['data']['template_email'] );
+			$this->assertStringContainsString( '[burst.visitors]', $inserted['data']['intro'] );
+			$this->assertStringNotContainsString( "\n", $inserted['data']['intro'] );
+		} finally {
+			$wpdb = $prev_wpdb;
+			unset(
+				$test_options['burst_mainwp_starter_report_created'],
+				$test_options['burst_mainwp_pro_starter_report_created'],
+				$test_options['_transient_burst_mainwp_pro_reports_missing']
+			);
+		}
+	}
+
+	public function test_failed_pro_reports_seed_insert_is_not_retried_on_every_admin_page(): void {
+		global $wpdb, $test_options;
+
+		$prev_wpdb = $wpdb;
+		if ( ! defined( 'MAINWP_PRO_REPORTS_PLUGIN_FILE' ) ) {
+			define( 'MAINWP_PRO_REPORTS_PLUGIN_FILE', '/tmp/mainwp-pro-reports-extension.php' );
+		}
+
+		// Insert always fails, as with a Pro Reports schema that lacks one of the seeded columns.
+		$failing_wpdb = new class() {
+			public $prefix  = 'wp_';
+			public $inserts = 0;
+			public $queries = [];
+
+			public function prepare( $query, ...$args ) {
+				return vsprintf( str_replace( '%s', "'%s'", $query ), $args );
+			}
+
+			public function get_var( $query ) {
+				$this->queries[] = $query;
+				if ( str_contains( $query, 'SHOW TABLES LIKE' ) && str_contains( $query, 'wp_mainwp_pro_reports' ) ) {
+					return 'wp_mainwp_pro_reports';
+				}
+				return null;
+			}
+
+			public function insert( $table, $data ) {
+				++$this->inserts;
+				return false;
+			}
+		};
+
+		try {
+			$wpdb                                                = $failing_wpdb;
+			$test_options['burst_mainwp_starter_report_created'] = 1;
+			unset( $test_options['burst_mainwp_pro_starter_report_created'] );
+			unset( $test_options['_transient_burst_mainwp_pro_reports_missing'] );
+
+			$this->integration->maybe_seed_starter_templates();
+			$this->integration->maybe_seed_starter_templates();
+
+			$this->assertSame( 1, $failing_wpdb->inserts );
+			$this->assertCount( 2, $failing_wpdb->queries );
+			$this->assertArrayNotHasKey( 'burst_mainwp_pro_starter_report_created', $test_options );
+			$this->assertSame( 1, $test_options['_transient_burst_mainwp_pro_reports_missing'] );
+		} finally {
+			$wpdb = $prev_wpdb;
+			unset(
+				$test_options['burst_mainwp_starter_report_created'],
+				$test_options['burst_mainwp_pro_starter_report_created'],
+				$test_options['_transient_burst_mainwp_pro_reports_missing']
+			);
+		}
 	}
 }

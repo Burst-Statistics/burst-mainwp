@@ -1,12 +1,14 @@
-import { __, sprintf } from '@wordpress/i18n';
+import { __ } from '@wordpress/i18n';
 import { createInterpolateElement } from '@wordpress/element';
 import { useEffect, useState } from 'react';
 import useGSCData from '@/hooks/useGSCData';
 import ButtonInput from '@/components/Inputs/ButtonInput';
 import { GoogleSearchConsoleIcon } from '@/components/Common/GoogleSearchConsoleIcon';
 import Modal from '@/components/Common/Modal';
+import DisconnectSearchConsoleModal from '@/components/Fields/DisconnectSearchConsoleModal';
 import Icon from '@/utils/Icon';
 import { formatUnixToDateTime } from '@/utils/formatting';
+import { getSearchConsolePropertyMessage, getSearchConsoleReconnectMessage, SEARCH_CONSOLE_GUIDE_URL } from '@/utils/searchConsoleMessages';
 
 /**
  * Settings field that connects / disconnects Google Search Console.
@@ -21,12 +23,24 @@ import { formatUnixToDateTime } from '@/utils/formatting';
 
 // fallow-ignore-next-line complexity -- Manages OAuth connect/disconnect UI states with status-conditional rendering; branching is inherent to multi-step authorization flow.
 const GoogleSearchConsoleField = () => {
-	const { status, propertyStatus, siteUrl, retryAt, isFetching, isConnecting, isDisconnecting, error, connect, cancelConnect, disconnect } = useGSCData();
+	const { status, reconnectReason, property, propertyStatus, siteUrl, retryAt, isFetching, isConnecting, isDisconnecting, error, connect, cancelConnect, disconnect } = useGSCData();
 	const [ connectOpen, setConnectOpen ] = useState( false );
 	const [ disconnectOpen, setDisconnectOpen ] = useState( false );
 
 	const isConnected = 'connected' === status;
 	const needsReconnect = 'needs-reconnect' === status;
+	const reconnectMessage = getSearchConsoleReconnectMessage( reconnectReason );
+	const propertyMessage = getSearchConsolePropertyMessage(
+		propertyStatus,
+		property,
+		siteUrl,
+		'paused' === propertyStatus ? formatUnixToDateTime( retryAt ) : ''
+	);
+	const guideLink = (
+		<a href={ SEARCH_CONSOLE_GUIDE_URL } target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
+			{ __( 'Help with connecting', 'burst-mainwp' ) }
+		</a>
+	);
 
 	// Close the connect modal once the connection lands.
 	useEffect( () => {
@@ -64,7 +78,7 @@ const GoogleSearchConsoleField = () => {
 							{ needsReconnect ? __( 'Reconnect', 'burst-mainwp' ) : __( 'Connect', 'burst-mainwp' ) }
 						</ButtonInput>
 					) }
-					{ isConnected && (
+					{ ( isConnected || needsReconnect ) && (
 						<ButtonInput
 							btnVariant="tertiary"
 							onClick={ () => setDisconnectOpen( true ) }
@@ -92,25 +106,23 @@ const GoogleSearchConsoleField = () => {
 				) }
 			</p>
 
-			{ isConnected && 'none' === propertyStatus && (
-				<p className="mt-4 text-sm text-red">
-					{ sprintf(
-
-						/* translators: %s is the site URL that needs a Search Console property. */
-						__( 'No matching property found. Add a URL-prefix property for %s in Search Console.', 'burst-mainwp' ),
-						siteUrl
+			{ isConnected && propertyMessage && (
+				<p className={ `mt-4 text-sm ${ propertyMessage.isError ? 'text-red' : 'text-text-gray' }` } data-testid="gsc-property-status">
+					{ propertyMessage.text }
+					{ propertyMessage.isError && (
+						<>
+							{ ' ' }
+							{ guideLink }
+						</>
 					) }
 				</p>
 			) }
 
-			{ isConnected && 'paused' === propertyStatus && (
-				<p className="mt-4 text-sm text-text-gray">
-					{ sprintf(
-
-						/* translators: %s is the time when Search Console property resolution will retry. */
-						__( 'Search Console access was temporarily denied. Stored data is retained and syncing will retry after %s.', 'burst-mainwp' ),
-						formatUnixToDateTime( retryAt )
-					) }
+			{ needsReconnect && reconnectMessage && (
+				<p className="mt-4 text-sm text-red" data-testid="gsc-reconnect-reason">
+					{ reconnectMessage }
+					{ ' ' }
+					{ guideLink }
 				</p>
 			) }
 
@@ -120,6 +132,11 @@ const GoogleSearchConsoleField = () => {
 					<div className="flex flex-col gap-4">
 						<p className="text-text-gray">
 							{ __( 'Burst will open a Google window where you can grant read-only access to your Search Console data. Keep this tab open while you authorize.', 'burst-mainwp' ) }
+						</p>
+						<p className="text-text-gray">
+							{ __( 'Sign in with a Google account that can see this site in Search Console. Any user role on the property works, you don’t need to be its owner.', 'burst-mainwp' ) }
+							{ ' ' }
+							{ guideLink }
 						</p>
 						{ isConnecting && (
 							<div className="flex items-center gap-2 text-text-gray">
@@ -148,32 +165,11 @@ const GoogleSearchConsoleField = () => {
 				}
 			/>
 
-			<Modal
-				title={ __( 'Disconnect Google Search Console?', 'burst-mainwp' ) }
-				content={
-					<p>
-						{ __( 'This revokes Burst’s access to your Search Console data. You can reconnect at any time.', 'burst-mainwp' ) }
-					</p>
-				}
+			<DisconnectSearchConsoleModal
 				isOpen={ disconnectOpen }
+				isDisconnecting={ isDisconnecting }
 				onClose={ () => setDisconnectOpen( false ) }
-				footer={
-					<>
-						<ButtonInput btnVariant="tertiary" onClick={ () => setDisconnectOpen( false ) }>
-							{ __( 'Cancel', 'burst-mainwp' ) }
-						</ButtonInput>
-						<ButtonInput
-							btnVariant="primary"
-							onClick={ () => {
-								disconnect();
-								setDisconnectOpen( false );
-							} }
-							disabled={ isDisconnecting }
-						>
-							{ __( 'Disconnect', 'burst-mainwp' ) }
-						</ButtonInput>
-					</>
-				}
+				onDisconnect={ disconnect }
 			/>
 		</div>
 	);

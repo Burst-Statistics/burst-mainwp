@@ -30,6 +30,15 @@ class Reports_Integration {
 	private array $cache = [];
 
 	/**
+	 * Custom report date range captured from MainWP Pro Reports while filtering
+	 * a single site's report content (needed when scheduled or preview ranges
+	 * override `$report->date_from` / `$report->date_to`).
+	 *
+	 * @var array{report_id: int, site_id: int, date_from: int, date_to: int}|null
+	 */
+	private ?array $current_pro_report_period = null;
+
+	/**
 	 * Get singleton instance.
 	 *
 	 * @return self
@@ -45,8 +54,9 @@ class Reports_Integration {
 	 * Constructor. Register hooks.
 	 */
 	private function __construct() {
-		// Modern MainWP Pro Reports filter.
-		add_filter( 'mainwp_pro_reports_custom_tokens', [ $this, 'filter_pro_reports_tokens' ], 10, 3 );
+		// Modern MainWP Pro Reports filter (passes 4th $templ_content/$templ_email argument).
+		add_filter( 'mainwp_pro_reports_custom_tokens', [ $this, 'filter_pro_reports_tokens' ], 10, 4 );
+		add_filter( 'mainwp_pro_reports_filter_report_content', [ $this, 'capture_pro_reports_period' ], 10, 6 );
 
 		// Legacy MainWP Client Reports filter.
 		add_filter( 'mainwp_client_reports_custom_tokens', [ $this, 'filter_pro_reports_tokens' ], 10, 3 );
@@ -57,7 +67,7 @@ class Reports_Integration {
 		add_filter( 'mainwp_pro_reports_tokens_groups', [ $this, 'register_token_group' ], 10, 1 );
 		add_filter( 'mainwp_pro_reports_tokens_nav_top', [ $this, 'register_token_nav' ], 10, 1 );
 
-		// Inject Burst Statistics tokens into the TinyMCE "Insert Tokens" toolbar dropdown.
+		// Inject Burst Statistics tokens into the TinyMCE "Insert Tokens" toolbar dropdown and Pro Reports token modal.
 		add_action( 'admin_print_footer_scripts', [ $this, 'print_tinymce_token_scripts' ], 20 );
 
 		// Seed starter report and format templates if not already created.
@@ -68,7 +78,41 @@ class Reports_Integration {
 	 * Clear the in-process report cache (useful during testing).
 	 */
 	public function clear_cache(): void {
-		$this->cache = [];
+		$this->cache                     = [];
+		$this->current_pro_report_period = null;
+	}
+
+	/**
+	 * Capture the resolved custom date range while Pro Reports filters a report.
+	 *
+	 * @param mixed $templ_content  Rendered template HTML. Mixed: Pro Reports filters can supply a string or non-string (false/null) from upstream template filters.
+	 * @param mixed $report         Report object or array. Mixed: MainWP passes stdClass, array, or false.
+	 * @param mixed $website        Child website object or array. Mixed: MainWP passes stdClass or array.
+	 * @param mixed $cust_from_date Resolved start date override. Mixed: MainWP passes int timestamps, formatted date strings (Y-m-d H:i:s), false (failed strtotime), or 0.
+	 * @param mixed $cust_to_date   Resolved end date override. Mixed: MainWP passes int timestamps, formatted date strings (Y-m-d H:i:s), false (failed strtotime), or 0.
+	 * @param mixed $data_type      Report output mode (e.g. '' or 'raw'). Mixed: filter callers may pass strings or empty/null values.
+	 * @return mixed Unmodified template content. Mixed: returns the first filter argument verbatim regardless of type.
+	 */
+	public function capture_pro_reports_period( mixed $templ_content, mixed $report = null, mixed $website = null, mixed $cust_from_date = 0, mixed $cust_to_date = 0, mixed $data_type = '' ): mixed {
+		unset( $data_type );
+
+		$site_id   = $this->extract_site_id( $website );
+		$report_id = $this->extract_report_id( $report );
+		$from      = $this->parse_timestamp( $cust_from_date );
+		$to        = $this->parse_timestamp( $cust_to_date );
+
+		if ( $site_id > 0 && ( $from > 0 || $to > 0 ) ) {
+			$this->current_pro_report_period = [
+				'report_id' => $report_id,
+				'site_id'   => $site_id,
+				'date_from' => $from,
+				'date_to'   => $to,
+			];
+		} else {
+			$this->current_pro_report_period = null;
+		}
+
+		return $templ_content;
 	}
 
 	/**
@@ -76,42 +120,24 @@ class Reports_Integration {
 	 *
 	 * @param array<string, string> $tokens_values Associative array of token replacements.
 	 * @param mixed                 $report        Report details. Mixed: MainWP passes either a stdClass object or array with date_from/date_to.
-	 * @param mixed                 $website       Child website row. Mixed: MainWP passes either a stdClass object or array with site id.
+	 * @param mixed                 $website       Child website row or site ID. Mixed: MainWP passes a stdClass object, array with site id, or int site ID (for PDF filenames).
+	 * @param mixed                 $templ_content Rendered report/email template HTML passed by Pro Reports (4th arg). Mixed: may be string or null/false from upstream template filters.
 	 * @return array<string, string> Updated token values array.
 	 */
-	public function filter_pro_reports_tokens( array $tokens_values, mixed $report, mixed $website ): array {
-		$site_id = 0;
-		if ( is_object( $website ) && isset( $website->id ) ) {
-			$site_id = absint( $website->id );
-		} elseif ( is_array( $website ) && isset( $website['id'] ) ) {
-			$site_id = absint( $website['id'] );
-		}
+	public function filter_pro_reports_tokens( array $tokens_values, mixed $report, mixed $website, mixed $templ_content = '' ): array {
+		$site_id = $this->extract_site_id( $website );
 
 		if ( 0 === $site_id ) {
 			return $tokens_values;
 		}
 
-		if ( ! $this->report_contains_burst_tokens( $report ) ) {
+		$template_html = is_string( $templ_content ) ? $templ_content : '';
+
+		if ( ! $this->report_contains_burst_tokens( $report, $template_html ) ) {
 			return $tokens_values;
 		}
 
-		$date_from = 0;
-		$date_to   = 0;
-		if ( is_object( $report ) ) {
-			$date_from = isset( $report->date_from ) ? absint( $report->date_from ) : 0;
-			$date_to   = isset( $report->date_to ) ? absint( $report->date_to ) : 0;
-		} elseif ( is_array( $report ) ) {
-			$date_from = isset( $report['date_from'] ) ? absint( $report['date_from'] ) : 0;
-			$date_to   = isset( $report['date_to'] ) ? absint( $report['date_to'] ) : 0;
-		}
-
-		$day_in_seconds = defined( 'DAY_IN_SECONDS' ) ? DAY_IN_SECONDS : 86400;
-		if ( 0 === $date_to ) {
-			$date_to = time();
-		}
-		if ( 0 === $date_from || $date_from > $date_to ) {
-			$date_from = $date_to - ( 30 * $day_in_seconds );
-		}
+		[ $date_from, $date_to ] = $this->resolve_report_date_range( $report, $site_id );
 
 		$fetch_date_to = (int) strtotime( gmdate( 'Y-m-d', $date_to ) . ' 23:59:59 UTC' );
 		$data          = $this->get_report_data( $site_id, $date_from, $fetch_date_to );
@@ -295,21 +321,25 @@ class Reports_Integration {
 	}
 
 	/**
-	 * Inject Burst Statistics tokens into the TinyMCE "Insert Tokens" toolbar dropdown.
+	 * Inject Burst Statistics tokens into the TinyMCE "Insert Tokens" toolbar dropdown
+	 * (Client Reports) and the Pro Reports "Insert tokens" modal.
 	 *
 	 * MainWP Client Reports hardcodes its TinyMCE toolbar menubutton in includes/functions.php
-	 * without a filter hook. By listening to the 'tinymce-editor-setup' event after MainWP's
-	 * script registers the button, we append a 'Burst Statistics' submenu holding all our
-	 * tokens, making them directly selectable from the editor toolbar dropdown.
+	 * without a filter hook. MainWP Pro Reports renders a Semantic UI modal populated only
+	 * from custom DB tokens. By appending our grouped tokens into whichever UI is present,
+	 * users can pick any `[burst.*]` token directly from the editor.
 	 */
 	public function print_tinymce_token_scripts(): void {
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$page = sanitize_text_field( wp_unslash( $_GET['page'] ?? '' ) );
+		$raw_page = $_GET['page'] ?? '';
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$tab = sanitize_text_field( wp_unslash( $_GET['tab'] ?? '' ) );
+		$raw_tab = $_GET['tab'] ?? '';
+
+		$page = is_string( $raw_page ) ? sanitize_text_field( wp_unslash( $raw_page ) ) : '';
+		$tab  = is_string( $raw_tab ) ? sanitize_text_field( wp_unslash( $raw_tab ) ) : '';
 
 		$is_client_reports = 'Extensions-Mainwp-Client-Reports-Extension' === $page && 'report' === $tab;
-		$is_pro_reports    = 'Extensions-Mainwp-Pro-Reports-Extension' === $page && ( 'report' === $tab || empty( $tab ) );
+		$is_pro_reports    = 'Extensions-Mainwp-Pro-Reports-Extension' === $page && in_array( $tab, [ 'report', 'edit_report' ], true );
 
 		if ( ! $is_client_reports && ! $is_pro_reports ) {
 			return;
@@ -338,6 +368,7 @@ class Reports_Integration {
 				$name       = '[' . $token['name'] . ']';
 				$sub_menu[] = [
 					'text'  => $name . ' - ' . $token['desc'],
+					'desc'  => (string) $token['desc'],
 					'token' => $name,
 				];
 			}
@@ -347,48 +378,90 @@ class Reports_Integration {
 			];
 		}
 
-		$burst_menu_json = wp_json_encode( $menu_items );
+		$burst_menu_json = wp_json_encode( $menu_items, JSON_HEX_TAG | JSON_HEX_AMP );
 		?>
 		<script type="text/javascript">
-		jQuery(document).on('tinymce-editor-setup', function (event, editor) {
+		(function () {
 			var burstMenuRaw = <?php echo $burst_menu_json; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>;
+			var burstGroupLabel = '<?php echo esc_js( __( 'Burst Statistics', 'burst-mainwp' ) ); ?>';
 			if (!Array.isArray(burstMenuRaw)) {
 				return;
 			}
-			var burstMenu = burstMenuRaw.map(function (section) {
-				return {
-					text: section.text,
-					menu: section.menu.map(function (item) {
-						return {
-							text: item.text,
-							onclick: function () {
-								editor.insertContent(item.token);
-							}
-						};
-					})
-				};
+
+			jQuery(document).on('tinymce-editor-setup', function (event, editor) {
+				var burstMenu = burstMenuRaw.map(function (section) {
+					return {
+						text: section.text,
+						menu: section.menu.map(function (item) {
+							return {
+								text: item.text,
+								onclick: function () {
+									editor.insertContent(item.token);
+								}
+							};
+						})
+					};
+				});
+
+				if (editor.buttons) {
+					var targetBtn = editor.buttons.insertreporttoken || editor.buttons.insertproreporttoken;
+					if (targetBtn && targetBtn.menu) {
+						targetBtn.menu.push({
+							text: burstGroupLabel,
+							menu: burstMenu
+						});
+					}
+				}
 			});
 
-			if (editor.buttons) {
-				var targetBtn = editor.buttons.insertreporttoken || editor.buttons.insertproreporttoken;
-				if (targetBtn && targetBtn.menu) {
-					targetBtn.menu.push({
-						text: '<?php echo esc_js( __( 'Burst Statistics', 'burst-mainwp' ) ); ?>',
-						menu: burstMenu
-					});
+			<?php if ( $is_pro_reports ) : ?>
+			jQuery(function () {
+				var list = document.querySelector('#mainwp-pro-reports-insert-tokens-modal .scrolling.content .ui.relaxed.divided.list');
+				if (!list || document.getElementById('burst-pro-reports-token-items')) {
+					return;
 				}
-			}
-		});
+				var container = document.createElement('div');
+				container.id = 'burst-pro-reports-token-items';
+				burstMenuRaw.forEach(function (section) {
+					var header = document.createElement('div');
+					header.className = 'item';
+					header.style.fontWeight = '600';
+					header.style.background = 'rgba(128, 128, 128, 0.12)';
+					header.style.padding = '8px 6px';
+					header.textContent = burstGroupLabel + ' — ' + section.text;
+					container.appendChild(header);
+
+					section.menu.forEach(function (item) {
+						var link = document.createElement('a');
+						link.href = '#';
+						link.className = 'item pro-reports-edit-insert-token';
+						link.setAttribute('token-value', item.token);
+
+						var titleDiv = document.createElement('div');
+						titleDiv.textContent = item.token;
+						link.appendChild(titleDiv);
+
+						var descSpan = document.createElement('span');
+						descSpan.className = 'ui small grey text';
+						descSpan.textContent = item.desc;
+						link.appendChild(descSpan);
+
+						container.appendChild(link);
+					});
+				});
+				list.appendChild(container);
+			});
+			<?php endif; ?>
+		})();
 		</script>
 		<?php
 	}
 
 	/**
-	 * Seed the default Burst Statistics report and format templates into MainWP.
+	 * Seed default Burst Statistics starter reports into Client Reports and Pro Reports.
 	 *
-	 * Runs on admin_init. If the starter report has not been created yet, this
-	 * inserts a ready-to-use "Burst Statistics Performance Report" and its
-	 * corresponding Header, Body, and Footer format templates into MainWP Client Reports.
+	 * Runs on admin_init. Each extension is seeded once via its own option and
+	 * 24-hour missing-table transient.
 	 */
 	public function maybe_seed_starter_templates(): void {
 		// Seeding writes report templates: only for admins on a regular page load, never on admin-ajax.
@@ -396,6 +469,14 @@ class Reports_Integration {
 			return;
 		}
 
+		$this->maybe_seed_client_reports_starter();
+		$this->maybe_seed_pro_reports_starter();
+	}
+
+	/**
+	 * Seed the starter report and format templates into MainWP Client Reports.
+	 */
+	private function maybe_seed_client_reports_starter(): void {
 		if ( (bool) get_option( 'burst_mainwp_starter_report_created' ) ) {
 			return;
 		}
@@ -458,16 +539,7 @@ class Reports_Integration {
 			}
 		}
 
-		// Check if a report with this title already exists in client_report table.
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		$report_exists = $wpdb->get_var(
-			$wpdb->prepare(
-				"SELECT id FROM {$client_report_table} WHERE title = %s LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-				$title
-			)
-		);
-
-		if ( ! $report_exists ) {
+		if ( ! $this->report_title_exists( $client_report_table, $title ) ) {
 			$now       = time();
 			$date_from = $now - ( 30 * DAY_IN_SECONDS );
 			$date_to   = $now;
@@ -508,6 +580,148 @@ class Reports_Integration {
 		}
 
 		update_option( 'burst_mainwp_starter_report_created', 1, false );
+	}
+
+	/**
+	 * Seed a ready-to-use Burst Statistics starter report into MainWP Pro Reports.
+	 *
+	 * Side effects: inserts a row into `mainwp_pro_reports`, sets the
+	 * `burst_mainwp_pro_starter_report_created` option on success, and sets the
+	 * daily `burst_mainwp_pro_reports_missing` transient when the table is
+	 * missing or the insert fails.
+	 *
+	 * @return void
+	 */
+	private function maybe_seed_pro_reports_starter(): void {
+		if ( ! defined( 'MAINWP_PRO_REPORTS_PLUGIN_FILE' ) && ! class_exists( 'MainWP_Pro_Reports_DB' ) ) {
+			return;
+		}
+
+		if ( (bool) get_option( 'burst_mainwp_pro_starter_report_created' ) ) {
+			return;
+		}
+
+		if ( false !== get_transient( 'burst_mainwp_pro_reports_missing' ) ) {
+			return;
+		}
+
+		global $wpdb;
+
+		$pro_report_table = $wpdb->prefix . 'mainwp_pro_reports';
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+		$table_exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $pro_report_table ) );
+		if ( empty( $table_exists ) ) {
+			set_transient( 'burst_mainwp_pro_reports_missing', 1, DAY_IN_SECONDS );
+			return;
+		}
+
+		$title = __( 'Burst Statistics Performance Report', 'burst-mainwp' );
+
+		if ( ! $this->report_title_exists( $pro_report_table, $title ) ) {
+			$now       = time();
+			$date_from = $now - ( 30 * DAY_IN_SECONDS );
+			$date_to   = $now;
+
+			$settings = [
+				'background_color'            => '#ffffff',
+				'text_color'                  => '#666666',
+				'accent_color'                => '#21ba45',
+				'first_page_background_color' => '#1c1d1b',
+				'link_color'                  => '#21ba45',
+				'table_background_color'      => '#fafafa',
+				'table_header_color'          => '#dddddd',
+				'table_header_text_color'     => '#333333',
+				'table_border_color'          => '#eeeeee',
+			];
+
+			$new_report = [
+				'title'                => $title,
+				'date_from'            => $date_from,
+				'date_to'              => $date_to,
+				'date_from_nextsend'   => 0,
+				'date_to_nextsend'     => 0,
+				'fname'                => '',
+				'femail'               => '',
+				'bcc_email'            => '',
+				'send_to_email'        => '[client.email]',
+				'send_to_name'         => '[client.name]',
+				'reply_to'             => '',
+				'reply_to_name'        => '',
+				'attach_files'         => '',
+				'logo_id'              => 0,
+				'header_image_id'      => 0,
+				'lastsend'             => 0,
+				'subject'              => sprintf(
+					/* translators: %s: site name token */
+					__( 'Monthly Performance Report for %s', 'burst-mainwp' ),
+					'[client.site.name]'
+				),
+				'message'              => __( 'Hi, here is the website performance report for [burst.startdate] – [burst.enddate]. Find it attached.', 'burst-mainwp' ),
+				'heading'              => $title,
+				'intro'                => $this->get_pro_starter_intro_html(),
+				'outro'                => __( 'Generated automatically via MainWP & Burst Statistics.', 'burst-mainwp' ),
+				'background_color'     => '#ffffff',
+				'text_color'           => '#666666',
+				'accent_color'         => '#21ba45',
+				'showhide_sections'    => '{}',
+				'recurring_schedule'   => '',
+				'recurring_day'        => '',
+				'schedule_send_email'  => '',
+				'schedule_bcc_me'      => 0,
+				'scheduled'            => 0,
+				'noticed'              => 0,
+				'schedule_nextsend'    => 0,
+				'schedule_lastsend'    => 0,
+				'completed'            => 0,
+				'completed_sites'      => '',
+				'template'             => 'pro-report-default.php',
+				'template_email'       => 'pro-report-email-default.php',
+				'sites'                => '',
+				'groups'               => '',
+				'clients'              => '',
+				'settings'             => (string) wp_json_encode( $settings ),
+				'custom_pdf_file_name' => '',
+				'retry_counter'        => 0,
+			];
+
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+			$inserted = $wpdb->insert( $pro_report_table, $new_report );
+			if ( false === $inserted ) {
+				// A schema mismatch fails on every attempt: retry once a day, not on every admin page.
+				set_transient( 'burst_mainwp_pro_reports_missing', 1, DAY_IN_SECONDS );
+				return;
+			}
+		}
+
+		update_option( 'burst_mainwp_pro_starter_report_created', 1, false );
+	}
+
+	/**
+	 * Check whether a report row with the given title already exists in a MainWP table.
+	 *
+	 * @param string $table Fully prefixed table name.
+	 * @param string $title Report title to look up.
+	 */
+	private function report_title_exists( string $table, string $title ): bool {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+		$report_exists = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT id FROM {$table} WHERE title = %s LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$title
+			)
+		);
+
+		return ! empty( $report_exists );
+	}
+
+	/**
+	 * Build single-line, wpautop-safe Burst starter content for Pro Reports' intro field.
+	 */
+	private function get_pro_starter_intro_html(): string {
+		// No newlines inside markup: Pro Reports runs wpautop() via esc_content() on $intro.
+		return str_replace( "\n", '', $this->get_starter_template_body() );
 	}
 
 	/**
@@ -562,8 +776,8 @@ class Reports_Integration {
 			. '<table style="width: 100%; border-collapse: collapse; margin-bottom: 28px;">' . "\n"
 			. '<tbody>' . "\n"
 			. '<tr>' . "\n"
-			. '<td style="width: 50%; vertical-align: top; padding-right: 12px;"><h3 style="margin: 0 0 10px 0; font-size: 14px; font-weight: 600; color: #555;">' . esc_html__( 'Devices', 'burst-mainwp' ) . '</h3>[burst.devices]</td>' . "\n"
-			. '<td style="width: 50%; vertical-align: top; padding-left: 12px;"><h3 style="margin: 0 0 10px 0; font-size: 14px; font-weight: 600; color: #555;">' . esc_html__( 'Browsers', 'burst-mainwp' ) . '</h3>[burst.browsers]</td>' . "\n"
+			. '<td style="width: 50%; vertical-align: top; padding-right: 12px;"><h3 style="margin: 0 0 10px 0; font-size: 14px; font-weight: 600; color: #555;">' . esc_html__( 'Devices', 'burst-mainwp' ) . '</h3><div>[burst.devices]</div></td>' . "\n"
+			. '<td style="width: 50%; vertical-align: top; padding-left: 12px;"><h3 style="margin: 0 0 10px 0; font-size: 14px; font-weight: 600; color: #555;">' . esc_html__( 'Browsers', 'burst-mainwp' ) . '</h3><div>[burst.browsers]</div></td>' . "\n"
 			. '</tr>' . "\n"
 			. '</tbody>' . "\n"
 			. '</table>' . "\n"
@@ -584,40 +798,189 @@ class Reports_Integration {
 	}
 
 	/**
-	 * Check whether a report contains any Burst Statistics tokens.
+	 * Check whether a report or rendered template contains any Burst Statistics tokens.
 	 *
-	 * When the report content is inspectable and contains no Burst tokens,
-	 * skipping the remote fetch prevents unnecessary HTTP latency, query load,
-	 * and accidental paid AI summary generation on unrelated reports.
+	 * When inspectable content contains no Burst tokens, skipping the remote fetch
+	 * prevents unnecessary HTTP latency, query load, and accidental paid AI summary
+	 * generation on unrelated reports.
 	 *
-	 * @param mixed $report MainWP report object or array. Mixed: MainWP passes either a stdClass object, associative array, or null depending on the report extension version.
+	 * @param mixed  $report        MainWP report object or array. Mixed: MainWP passes either a stdClass object, associative array, or null depending on the report extension version.
+	 * @param string $templ_content Rendered report/email template HTML passed by Pro Reports (4th arg).
 	 * @return bool True if Burst tokens may be needed; false otherwise.
 	 */
-	private function report_contains_burst_tokens( mixed $report ): bool {
+	private function report_contains_burst_tokens( mixed $report, string $templ_content = '' ): bool {
+		if ( '' !== trim( $templ_content ) ) {
+			if ( str_contains( $templ_content, '[burst.' ) ) {
+				return true;
+			}
+
+			// Pro Reports already includes rendered heading/intro/outro/message inside $templ_content
+			// or $templ_email; check remaining metadata fields (subject, PDF filename, email headers).
+			$meta_fields = [
+				'header',
+				'body',
+				'footer',
+				'content',
+				'subject',
+				'custom_pdf_file_name',
+				'fname',
+				'femail',
+				'send_to_email',
+				'send_to_name',
+				'reply_to',
+				'reply_to_name',
+				'bcc_email',
+			];
+
+			return str_contains( $this->collect_report_fields( $report, $meta_fields ), '[burst.' );
+		}
+
 		if ( ! is_object( $report ) && ! is_array( $report ) ) {
 			return true;
 		}
 
-		$content_to_check = '';
-		if ( is_object( $report ) ) {
-			$content_to_check .= ( $report->header ?? '' ) . ' ';
-			$content_to_check .= ( $report->body ?? '' ) . ' ';
-			$content_to_check .= ( $report->footer ?? '' ) . ' ';
-			$content_to_check .= ( $report->content ?? '' ) . ' ';
-			$content_to_check .= ( $report->subject ?? '' ) . ' ';
-		} elseif ( is_array( $report ) ) {
-			$content_to_check .= ( $report['header'] ?? '' ) . ' ';
-			$content_to_check .= ( $report['body'] ?? '' ) . ' ';
-			$content_to_check .= ( $report['footer'] ?? '' ) . ' ';
-			$content_to_check .= ( $report['content'] ?? '' ) . ' ';
-			$content_to_check .= ( $report['subject'] ?? '' ) . ' ';
-		}
+		$report_fields = [
+			'header',
+			'body',
+			'footer',
+			'content',
+			'subject',
+			'heading',
+			'intro',
+			'outro',
+			'message',
+			'custom_pdf_file_name',
+		];
 
+		$content_to_check = $this->collect_report_fields( $report, $report_fields );
 		if ( '' === trim( $content_to_check ) ) {
 			return true;
 		}
 
 		return str_contains( $content_to_check, '[burst.' );
+	}
+
+	/**
+	 * Concatenate string fields from a report object or array.
+	 *
+	 * @param mixed              $report Report object or array. Mixed: MainWP passes stdClass, array, or null.
+	 * @param array<int, string> $fields Property/key names to extract.
+	 */
+	private function collect_report_fields( mixed $report, array $fields ): string {
+		$report_array = is_object( $report )
+			? get_object_vars( $report )
+			: ( is_array( $report ) ? $report : [] );
+
+		$content = '';
+		foreach ( $fields as $field ) {
+			$value    = $report_array[ $field ] ?? '';
+			$content .= ( is_scalar( $value ) ? (string) $value : '' ) . ' ';
+		}
+
+		return $content;
+	}
+
+	/**
+	 * Extract numeric site ID from a website object, array, or integer ID.
+	 *
+	 * @param mixed $website Child website row or site ID. Mixed: stdClass, array, int, or numeric string.
+	 */
+	private function extract_site_id( mixed $website ): int {
+		if ( is_object( $website ) && isset( $website->id ) && is_numeric( $website->id ) && (int) $website->id > 0 ) {
+			return (int) $website->id;
+		}
+		if ( is_array( $website ) && isset( $website['id'] ) && is_numeric( $website['id'] ) && (int) $website['id'] > 0 ) {
+			return (int) $website['id'];
+		}
+		if ( is_int( $website ) && $website > 0 ) {
+			return $website;
+		}
+		if ( is_string( $website ) && ctype_digit( $website ) && (int) $website > 0 ) {
+			return (int) $website;
+		}
+		return 0;
+	}
+
+	/**
+	 * Extract numeric report ID from a report object or array.
+	 *
+	 * @param mixed $report Report object or array. Mixed: stdClass, array, or null.
+	 */
+	private function extract_report_id( mixed $report ): int {
+		if ( is_object( $report ) && isset( $report->id ) && is_numeric( $report->id ) && (int) $report->id > 0 ) {
+			return (int) $report->id;
+		}
+		if ( is_array( $report ) && isset( $report['id'] ) && is_numeric( $report['id'] ) && (int) $report['id'] > 0 ) {
+			return (int) $report['id'];
+		}
+		return 0;
+	}
+
+	/**
+	 * Parse a Unix timestamp or date string into a non-negative integer timestamp.
+	 *
+	 * @param mixed $value Unix timestamp, numeric string, date string, false, or null. Mixed: MainWP Pro Reports passes int, strtotime() results (int|false), or Y-m-d H:i:s strings.
+	 */
+	private function parse_timestamp( mixed $value ): int {
+		if ( is_int( $value ) ) {
+			return $value > 0 ? $value : 0;
+		}
+		if ( is_string( $value ) ) {
+			$trimmed = trim( $value );
+			if ( '' === $trimmed ) {
+				return 0;
+			}
+			if ( ctype_digit( $trimmed ) ) {
+				return (int) $trimmed;
+			}
+			$parsed = strtotime( $trimmed );
+			return false !== $parsed && $parsed > 0 ? $parsed : 0;
+		}
+		return 0;
+	}
+
+	/**
+	 * Resolve start and end timestamps for the report being generated.
+	 *
+	 * @param mixed $report  Report object or array. Mixed: stdClass, array, or null.
+	 * @param int   $site_id MainWP child site ID.
+	 * @return array{0: int, 1: int} Normalized [date_from, date_to] Unix timestamps.
+	 */
+	private function resolve_report_date_range( mixed $report, int $site_id ): array {
+		$date_from = 0;
+		$date_to   = 0;
+		$report_id = $this->extract_report_id( $report );
+
+		if (
+			null !== $this->current_pro_report_period
+			&& $this->current_pro_report_period['site_id'] === $site_id
+			&& $this->current_pro_report_period['report_id'] === $report_id
+		) {
+			$date_from = $this->current_pro_report_period['date_from'];
+			$date_to   = $this->current_pro_report_period['date_to'];
+			// One-shot clear for synthetic/unsaved ($report_id === 0) contexts so stale ranges cannot leak to later calls.
+			if ( 0 === $report_id ) {
+				$this->current_pro_report_period = null;
+			}
+		}
+
+		if ( ( 0 === $date_from || 0 === $date_to ) && is_object( $report ) ) {
+			$date_from = 0 === $date_from && isset( $report->date_from ) ? $this->parse_timestamp( $report->date_from ) : $date_from;
+			$date_to   = 0 === $date_to && isset( $report->date_to ) ? $this->parse_timestamp( $report->date_to ) : $date_to;
+		} elseif ( ( 0 === $date_from || 0 === $date_to ) && is_array( $report ) ) {
+			$date_from = 0 === $date_from && isset( $report['date_from'] ) ? $this->parse_timestamp( $report['date_from'] ) : $date_from;
+			$date_to   = 0 === $date_to && isset( $report['date_to'] ) ? $this->parse_timestamp( $report['date_to'] ) : $date_to;
+		}
+
+		$day_in_seconds = defined( 'DAY_IN_SECONDS' ) ? DAY_IN_SECONDS : 86400;
+		if ( 0 === $date_to ) {
+			$date_to = time();
+		}
+		if ( 0 === $date_from || $date_from > $date_to ) {
+			$date_from = $date_to - ( 30 * $day_in_seconds );
+		}
+
+		return [ $date_from, $date_to ];
 	}
 
 	/**

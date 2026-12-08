@@ -344,6 +344,7 @@ export type FilterSearchParams = {
 	[K in FilterKey]?: string;
 } & {
 	[TRAILING_PARAM_KEY]?: string;
+	focus?: string;
 };
 
 /**
@@ -368,6 +369,11 @@ export const validateFilterSearch = (
 	// Preserve trailing param for URL parsing safety.
 	if ( TRAILING_PARAM_KEY in search ) {
 		filters[TRAILING_PARAM_KEY] = '';
+	}
+
+	// Preserve focus target when arriving from deep links (e.g. Campaign URL Builder).
+	if ( 'campaigns' === search.focus ) {
+		filters.focus = 'campaigns';
 	}
 
 	// Preserve the share token across client-side navigations so the backend
@@ -471,6 +477,50 @@ export const FILTER_OPERATOR_LABELS: Record<FilterOperator, string> = {
 	'is-not': __( 'is not', 'burst-mainwp' ),
 	'is-any-of': __( 'is any of', 'burst-mainwp' ),
 	'is-not-any-of': __( 'is not one of', 'burst-mainwp' )
+};
+
+/**
+ * Builds the operator and value line of a filter chip as one translatable
+ * sentence ("is Tablet", "is not google.com or bing.com"), so languages that
+ * reorder or drop the verb can translate the whole condition.
+ *
+ * @param operator - The chip's operator.
+ * @param values   - The display values: one value, two values, or one count label for 3+ values.
+ *
+ * @return The translated condition.
+ */
+export const formatFilterCondition = ( operator: FilterOperator, values: string[]): string => {
+	const isExcluded = operator.startsWith( 'is-not' );
+
+	// Two values read more naturally as "is A or B" than "is any of A or B".
+	if ( 2 === values.length ) {
+		const twoValueFormat = isExcluded ?
+
+			/* translators: 1: first filter value, 2: second filter value. */
+			__( 'is not %1$s or %2$s', 'burst-mainwp' ) :
+
+			/* translators: 1: first filter value, 2: second filter value. */
+			__( 'is %1$s or %2$s', 'burst-mainwp' );
+		return sprintf( twoValueFormat, values[0], values[1]);
+	}
+
+	// Built on each call, so the strings are translated when the chip renders.
+	const formats: Record<FilterOperator, string> = {
+
+		/* translators: %s: filter value, e.g. "Tablet". */
+		is: __( 'is %s', 'burst-mainwp' ),
+
+		/* translators: %s: filter value, e.g. "Tablet". */
+		'is-not': __( 'is not %s', 'burst-mainwp' ),
+
+		/* translators: %s: number of selected values, e.g. "3 referrers". */
+		'is-any-of': __( 'is any of %s', 'burst-mainwp' ),
+
+		/* translators: %s: number of selected values, e.g. "3 referrers". */
+		'is-not-any-of': __( 'is not one of %s', 'burst-mainwp' )
+	};
+
+	return sprintf( formats[ operator ] ?? formats.is, values[0]);
 };
 
 /**
