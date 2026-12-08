@@ -64,7 +64,7 @@ No. No external account is needed for this extension itself. A Burst Pro license
 == Changelog ==
 
 = 1.3.0 =
-* Release date: December 7th 2026
+* Release date: December 8th 2026
 * New: Burst report tokens now work in MainWP Pro Reports: insert them from the token list, and a Burst Statistics Performance Report is added to start from.
 * Improvement: updated the bundled Burst dashboard app to the latest Burst release (Burst 3.7.7).
 
