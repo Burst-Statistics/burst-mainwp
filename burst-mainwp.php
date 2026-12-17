@@ -144,4 +144,5 @@ function burst_mainwp_init(): void {
 
 	\BurstMainWP\Individual::instance();
 	\BurstMainWP\Reports_Integration::instance();
+	\BurstMainWP\Pro_Reports_Section::instance();
 }

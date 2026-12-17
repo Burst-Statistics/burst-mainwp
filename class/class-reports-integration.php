@@ -59,7 +59,7 @@ class Reports_Integration {
 		add_filter( 'mainwp_pro_reports_filter_report_content', [ $this, 'capture_pro_reports_period' ], 10, 6 );
 
 		// Legacy MainWP Client Reports filter.
-		add_filter( 'mainwp_client_reports_custom_tokens', [ $this, 'filter_pro_reports_tokens' ], 10, 3 );
+		add_filter( 'mainwp_client_reports_custom_tokens', [ $this, 'filter_client_reports_tokens' ], 10, 3 );
 
 		// Register token groups and navigation in MainWP reports token modal.
 		add_filter( 'mainwp_client_reports_tokens_groups', [ $this, 'register_token_group' ], 10, 1 );
@@ -116,7 +116,7 @@ class Reports_Integration {
 	}
 
 	/**
-	 * Populate Burst Statistics tokens for MainWP Pro Reports and Client Reports.
+	 * Populate Burst Statistics tokens for MainWP Pro Reports.
 	 *
 	 * @param array<string, string> $tokens_values Associative array of token replacements.
 	 * @param mixed                 $report        Report details. Mixed: MainWP passes either a stdClass object or array with date_from/date_to.
@@ -125,19 +125,48 @@ class Reports_Integration {
 	 * @return array<string, string> Updated token values array.
 	 */
 	public function filter_pro_reports_tokens( array $tokens_values, mixed $report, mixed $website, mixed $templ_content = '' ): array {
+		$template_html = is_string( $templ_content ) ? $templ_content : '';
+		return $this->filter_tokens_for_report( $tokens_values, $report, $website, $template_html, true );
+	}
+
+	/**
+	 * Populate Burst Statistics tokens for MainWP Client Reports.
+	 *
+	 * Uses a dedicated callback without reading Pro Reports' captured period
+	 * so matching report/site IDs in the same request cannot inherit a Pro
+	 * Reports date range.
+	 *
+	 * @param array<string, string> $tokens_values Associative array of token replacements.
+	 * @param mixed                 $report        Report details. Mixed: MainWP passes either a stdClass object or array with date_from/date_to.
+	 * @param mixed                 $website       Child website row or site ID. Mixed: MainWP passes a stdClass object or array with site id.
+	 * @return array<string, string> Updated token values array.
+	 */
+	public function filter_client_reports_tokens( array $tokens_values, mixed $report, mixed $website ): array {
+		return $this->filter_tokens_for_report( $tokens_values, $report, $website, '', false );
+	}
+
+	/**
+	 * Populate Burst Statistics tokens for either reporting extension.
+	 *
+	 * @param array<string, string> $tokens_values  Associative array of token replacements.
+	 * @param mixed                 $report         Report details. Mixed: stdClass object or array.
+	 * @param mixed                 $website        Child website row or site ID. Mixed: stdClass object, array, or int.
+	 * @param string                $template_html  Optional rendered template HTML for token detection.
+	 * @param bool                  $use_pro_period Whether Pro Reports' captured date override may apply.
+	 * @return array<string, string> Updated token values array.
+	 */
+	private function filter_tokens_for_report( array $tokens_values, mixed $report, mixed $website, string $template_html, bool $use_pro_period ): array {
 		$site_id = $this->extract_site_id( $website );
 
 		if ( 0 === $site_id ) {
 			return $tokens_values;
 		}
 
-		$template_html = is_string( $templ_content ) ? $templ_content : '';
-
 		if ( ! $this->report_contains_burst_tokens( $report, $template_html ) ) {
 			return $tokens_values;
 		}
 
-		[ $date_from, $date_to ] = $this->resolve_report_date_range( $report, $site_id );
+		[ $date_from, $date_to ] = $this->resolve_report_date_range( $report, $site_id, $use_pro_period );
 
 		$fetch_date_to = (int) strtotime( gmdate( 'Y-m-d', $date_to ) . ' 23:59:59 UTC' );
 		$data          = $this->get_report_data( $site_id, $date_from, $fetch_date_to );
@@ -338,8 +367,55 @@ class Reports_Integration {
 		$page = is_string( $raw_page ) ? sanitize_text_field( wp_unslash( $raw_page ) ) : '';
 		$tab  = is_string( $raw_tab ) ? sanitize_text_field( wp_unslash( $raw_tab ) ) : '';
 
-		$is_client_reports = 'Extensions-Mainwp-Client-Reports-Extension' === $page && 'report' === $tab;
-		$is_pro_reports    = 'Extensions-Mainwp-Pro-Reports-Extension' === $page && in_array( $tab, [ 'report', 'edit_report' ], true );
+		$is_client_reports_page = 'Extensions-Mainwp-Client-Reports-Extension' === $page && in_array( $tab, [ '', 'reports', 'report' ], true );
+		$is_client_reports      = 'Extensions-Mainwp-Client-Reports-Extension' === $page && 'report' === $tab;
+		$is_pro_reports         = 'Extensions-Mainwp-Pro-Reports-Extension' === $page && in_array( $tab, [ 'report', 'edit_report' ], true );
+
+		if ( $is_client_reports_page ) {
+			?>
+		<style id="burst-client-reports-preview-styles">
+			#mainwp-client-report-modal #mwp-creport-preview-content {
+				background-color: #ffffff !important;
+				color: #222222 !important;
+				padding: 24px !important;
+			}
+			/* Inherit, not !important: inline colours still win, and the ID selectors outrank the dark theme heading colours. */
+			#mainwp-client-report-modal #mwp-creport-preview-content h1,
+			#mainwp-client-report-modal #mwp-creport-preview-content h2,
+			#mainwp-client-report-modal #mwp-creport-preview-content h3,
+			#mainwp-client-report-modal #mwp-creport-preview-content h4,
+			#mainwp-client-report-modal #mwp-creport-preview-content p,
+			#mainwp-client-report-modal #mwp-creport-preview-content li,
+			#mainwp-client-report-modal #mwp-creport-preview-content div,
+			#mainwp-client-report-modal #mwp-creport-preview-content th,
+			#mainwp-client-report-modal #mwp-creport-preview-content td,
+			#mainwp-client-report-modal #mwp-creport-preview-content span {
+				color: inherit;
+			}
+			#mainwp-client-report-modal #mwp-creport-preview-content a {
+				color: #2185d0 !important;
+			}
+			#mainwp-client-report-modal #mwp-creport-preview-content table {
+				background-color: transparent !important;
+			}
+			#mainwp-client-report-modal #mwp-creport-preview-content table.burst-report-table {
+				width: 100%;
+				border-collapse: collapse;
+			}
+			#mainwp-client-report-modal #mwp-creport-preview-content table.burst-report-table tr:first-child td,
+			#mainwp-client-report-modal #mwp-creport-preview-content table.burst-report-table th {
+				font-weight: 600;
+				color: #555555 !important;
+				border-bottom: 2px solid #e5e7eb !important;
+			}
+			#mainwp-client-report-modal #mwp-creport-preview-content table.burst-report-table td {
+				border-bottom: 1px solid #eeeeee !important;
+				padding: 8px 4px !important;
+				background-color: transparent !important;
+			}
+		</style>
+			<?php
+		}
 
 		if ( ! $is_client_reports && ! $is_pro_reports ) {
 			return;
@@ -730,13 +806,13 @@ class Reports_Integration {
 	 * @return string HTML content.
 	 */
 	public function get_starter_template_header(): string {
-		return '<div style="font-family: -apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, Helvetica, Arial, sans-serif; max-width: 800px; margin: 0 auto; padding: 24px;">' . "\n"
-			. '<h1 style="color: #21ba45; margin: 0 0 8px 0; font-size: 28px; font-weight: 700;">' . esc_html__( 'Burst Statistics Performance Report', 'burst-mainwp' ) . '</h1>' . "\n"
-			. '<p style="font-size: 14px; color: #666; margin: 0 0 16px 0; line-height: 1.5;">' . "\n"
-			. '<strong>' . esc_html__( 'Website:', 'burst-mainwp' ) . '</strong> [site.name] ([site.url])<br/>' . "\n"
-			. '<strong>' . esc_html__( 'Reporting Period:', 'burst-mainwp' ) . '</strong> [burst.startdate] – [burst.enddate]' . "\n"
-			. '</p>' . "\n"
-			. '<hr style="border: none; border-top: 1px solid #e0e0e0; margin: 20px 0;" />' . "\n"
+		return '<div style="font-family: -apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, Helvetica, Arial, sans-serif; max-width: 800px; margin: 0 auto; padding: 24px; background-color: #ffffff; color: #222222;">'
+			. '<h1 style="color: #21ba45; margin: 0 0 8px 0; font-size: 28px; font-weight: 700;">' . esc_html__( 'Burst Statistics Performance Report', 'burst-mainwp' ) . '</h1>'
+			. '<p style="font-size: 14px; color: #555555; margin: 0 0 16px 0; line-height: 1.5;">'
+			. '<strong>' . esc_html__( 'Website:', 'burst-mainwp' ) . '</strong> [site.name] ([site.url])<br/>'
+			. '<strong>' . esc_html__( 'Reporting Period:', 'burst-mainwp' ) . '</strong> [burst.startdate] – [burst.enddate]'
+			. '</p>'
+			. '<hr style="border: none; border-top: 1px solid #e0e0e0; margin: 20px 0;" />'
 			. '</div>';
 	}
 
@@ -746,43 +822,43 @@ class Reports_Integration {
 	 * @return string HTML content.
 	 */
 	public function get_starter_template_body(): string {
-		return '<div style="font-family: -apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, Helvetica, Arial, sans-serif; max-width: 800px; margin: 0 auto; padding: 0 24px;">' . "\n"
-			. '<div style="background: #f8f9fa; border-left: 4px solid #21ba45; padding: 16px 20px; margin-bottom: 28px; border-radius: 4px;">' . "\n"
-			. '<h3 style="margin: 0 0 8px 0; color: #222; font-size: 16px; font-weight: 600;">' . esc_html__( 'Executive Summary', 'burst-mainwp' ) . '</h3>' . "\n"
-			. '<div style="color: #444; font-size: 14px; line-height: 1.6;">[burst.ai.summary]</div>' . "\n"
-			. '</div>' . "\n"
-			. '<h2 style="color: #222; font-size: 18px; font-weight: 600; border-bottom: 2px solid #eee; padding-bottom: 8px; margin: 0 0 16px 0;">' . esc_html__( 'Traffic Overview', 'burst-mainwp' ) . '</h2>' . "\n"
-			. '<table style="width: 100%; border-collapse: collapse; margin-bottom: 28px;">' . "\n"
-			. '<tbody>' . "\n"
-			. '<tr>' . "\n"
-			. '<td style="width: 25%; padding: 14px 8px; background: #fafafa; border: 1px solid #eee; text-align: center;"><span style="font-size: 24px; font-weight: 700; color: #21ba45; display: block; line-height: 1.2;">[burst.visitors]</span><span style="font-size: 12px; color: #777; text-transform: uppercase;">' . esc_html__( 'Visitors', 'burst-mainwp' ) . '</span></td>' . "\n"
-			. '<td style="width: 25%; padding: 14px 8px; background: #fafafa; border: 1px solid #eee; text-align: center;"><span style="font-size: 24px; font-weight: 700; color: #2185d0; display: block; line-height: 1.2;">[burst.pageviews]</span><span style="font-size: 12px; color: #777; text-transform: uppercase;">' . esc_html__( 'Pageviews', 'burst-mainwp' ) . '</span></td>' . "\n"
-			. '<td style="width: 25%; padding: 14px 8px; background: #fafafa; border: 1px solid #eee; text-align: center;"><span style="font-size: 24px; font-weight: 700; color: #6435c9; display: block; line-height: 1.2;">[burst.sessions]</span><span style="font-size: 12px; color: #777; text-transform: uppercase;">' . esc_html__( 'Sessions', 'burst-mainwp' ) . '</span></td>' . "\n"
-			. '<td style="width: 25%; padding: 14px 8px; background: #fafafa; border: 1px solid #eee; text-align: center;"><span style="font-size: 24px; font-weight: 700; color: #f2711c; display: block; line-height: 1.2;">[burst.bounce.rate]</span><span style="font-size: 12px; color: #777; text-transform: uppercase;">' . esc_html__( 'Bounce Rate', 'burst-mainwp' ) . '</span></td>' . "\n"
-			. '</tr>' . "\n"
-			. '<tr>' . "\n"
-			. '<td style="padding: 12px 8px; background: #fafafa; border: 1px solid #eee; text-align: center;"><span style="font-size: 18px; font-weight: 600; color: #333; display: block;">[burst.first_time_visitors]</span><span style="font-size: 11px; color: #777; text-transform: uppercase;">' . esc_html__( 'New Visitors', 'burst-mainwp' ) . '</span></td>' . "\n"
-			. '<td style="padding: 12px 8px; background: #fafafa; border: 1px solid #eee; text-align: center;"><span style="font-size: 18px; font-weight: 600; color: #333; display: block;">[burst.avg.time]</span><span style="font-size: 11px; color: #777; text-transform: uppercase;">' . esc_html__( 'Avg. Time', 'burst-mainwp' ) . '</span></td>' . "\n"
-			. '<td style="padding: 12px 8px; background: #fafafa; border: 1px solid #eee; text-align: center;"><span style="font-size: 18px; font-weight: 600; color: #333; display: block;">[burst.ecommerce.revenue]</span><span style="font-size: 11px; color: #777; text-transform: uppercase;">' . esc_html__( 'Revenue', 'burst-mainwp' ) . '</span></td>' . "\n"
-			. '<td style="padding: 12px 8px; background: #fafafa; border: 1px solid #eee; text-align: center;"><span style="font-size: 18px; font-weight: 600; color: #333; display: block;">[burst.ecommerce.orders]</span><span style="font-size: 11px; color: #777; text-transform: uppercase;">' . esc_html__( 'Orders', 'burst-mainwp' ) . '</span></td>' . "\n"
-			. '</tr>' . "\n"
-			. '</tbody>' . "\n"
-			. '</table>' . "\n"
-			. '<h2 style="color: #222; font-size: 18px; font-weight: 600; border-bottom: 2px solid #eee; padding-bottom: 8px; margin: 0 0 16px 0;">' . esc_html__( 'Top Pages', 'burst-mainwp' ) . '</h2>' . "\n"
-			. '<div style="margin-bottom: 28px;">[burst.top.pages]</div>' . "\n"
-			. '<h2 style="color: #222; font-size: 18px; font-weight: 600; border-bottom: 2px solid #eee; padding-bottom: 8px; margin: 0 0 16px 0;">' . esc_html__( 'Top Referrers', 'burst-mainwp' ) . '</h2>' . "\n"
-			. '<div style="margin-bottom: 28px;">[burst.top.referrers]</div>' . "\n"
-			. '<h2 style="color: #222; font-size: 18px; font-weight: 600; border-bottom: 2px solid #eee; padding-bottom: 8px; margin: 0 0 16px 0;">' . esc_html__( 'Technology & Devices', 'burst-mainwp' ) . '</h2>' . "\n"
-			. '<table style="width: 100%; border-collapse: collapse; margin-bottom: 28px;">' . "\n"
-			. '<tbody>' . "\n"
-			. '<tr>' . "\n"
-			. '<td style="width: 50%; vertical-align: top; padding-right: 12px;"><h3 style="margin: 0 0 10px 0; font-size: 14px; font-weight: 600; color: #555;">' . esc_html__( 'Devices', 'burst-mainwp' ) . '</h3><div>[burst.devices]</div></td>' . "\n"
-			. '<td style="width: 50%; vertical-align: top; padding-left: 12px;"><h3 style="margin: 0 0 10px 0; font-size: 14px; font-weight: 600; color: #555;">' . esc_html__( 'Browsers', 'burst-mainwp' ) . '</h3><div>[burst.browsers]</div></td>' . "\n"
-			. '</tr>' . "\n"
-			. '</tbody>' . "\n"
-			. '</table>' . "\n"
-			. '<h2 style="color: #222; font-size: 18px; font-weight: 600; border-bottom: 2px solid #eee; padding-bottom: 8px; margin: 0 0 16px 0;">' . esc_html__( 'Ecommerce Sales Performance', 'burst-mainwp' ) . '</h2>' . "\n"
-			. '<div style="margin-bottom: 28px;">[burst.sales]</div>' . "\n"
+		return '<div style="font-family: -apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, Helvetica, Arial, sans-serif; max-width: 800px; margin: 0 auto; padding: 0 24px; color: #222222;">'
+			. '<div style="background: #f8f9fa; border-left: 4px solid #21ba45; padding: 16px 20px; margin-bottom: 28px; border-radius: 4px; color: #333333;">'
+			. '<h3 style="margin: 0 0 8px 0; color: #222222; font-size: 16px; font-weight: 600;">' . esc_html__( 'Executive Summary', 'burst-mainwp' ) . '</h3>'
+			. '<div style="color: #333333; font-size: 14px; line-height: 1.6;">[burst.ai.summary]</div>'
+			. '</div>'
+			. '<h2 style="color: #222222; font-size: 18px; font-weight: 600; border-bottom: 2px solid #eee; padding-bottom: 8px; margin: 0 0 16px 0;">' . esc_html__( 'Traffic Overview', 'burst-mainwp' ) . '</h2>'
+			. '<table style="width: 100%; border-collapse: collapse; margin-bottom: 28px;">'
+			. '<tbody>'
+			. '<tr>'
+			. '<td style="width: 25%; padding: 14px 8px; background: #fafafa; border: 1px solid #eee; text-align: center;"><span style="font-size: 24px; font-weight: 700; color: #21ba45; display: block; line-height: 1.2;">[burst.visitors]</span><span style="font-size: 12px; color: #555555; text-transform: uppercase;">' . esc_html__( 'Visitors', 'burst-mainwp' ) . '</span></td>'
+			. '<td style="width: 25%; padding: 14px 8px; background: #fafafa; border: 1px solid #eee; text-align: center;"><span style="font-size: 24px; font-weight: 700; color: #2185d0; display: block; line-height: 1.2;">[burst.pageviews]</span><span style="font-size: 12px; color: #555555; text-transform: uppercase;">' . esc_html__( 'Pageviews', 'burst-mainwp' ) . '</span></td>'
+			. '<td style="width: 25%; padding: 14px 8px; background: #fafafa; border: 1px solid #eee; text-align: center;"><span style="font-size: 24px; font-weight: 700; color: #6435c9; display: block; line-height: 1.2;">[burst.sessions]</span><span style="font-size: 12px; color: #555555; text-transform: uppercase;">' . esc_html__( 'Sessions', 'burst-mainwp' ) . '</span></td>'
+			. '<td style="width: 25%; padding: 14px 8px; background: #fafafa; border: 1px solid #eee; text-align: center;"><span style="font-size: 24px; font-weight: 700; color: #f2711c; display: block; line-height: 1.2;">[burst.bounce.rate]</span><span style="font-size: 12px; color: #555555; text-transform: uppercase;">' . esc_html__( 'Bounce Rate', 'burst-mainwp' ) . '</span></td>'
+			. '</tr>'
+			. '<tr>'
+			. '<td style="padding: 12px 8px; background: #fafafa; border: 1px solid #eee; text-align: center;"><span style="font-size: 18px; font-weight: 600; color: #222222; display: block;">[burst.first_time_visitors]</span><span style="font-size: 11px; color: #555555; text-transform: uppercase;">' . esc_html__( 'New Visitors', 'burst-mainwp' ) . '</span></td>'
+			. '<td style="padding: 12px 8px; background: #fafafa; border: 1px solid #eee; text-align: center;"><span style="font-size: 18px; font-weight: 600; color: #222222; display: block;">[burst.avg.time]</span><span style="font-size: 11px; color: #555555; text-transform: uppercase;">' . esc_html__( 'Avg. Time', 'burst-mainwp' ) . '</span></td>'
+			. '<td style="padding: 12px 8px; background: #fafafa; border: 1px solid #eee; text-align: center;"><span style="font-size: 18px; font-weight: 600; color: #222222; display: block;">[burst.ecommerce.revenue]</span><span style="font-size: 11px; color: #555555; text-transform: uppercase;">' . esc_html__( 'Revenue', 'burst-mainwp' ) . '</span></td>'
+			. '<td style="padding: 12px 8px; background: #fafafa; border: 1px solid #eee; text-align: center;"><span style="font-size: 18px; font-weight: 600; color: #222222; display: block;">[burst.ecommerce.orders]</span><span style="font-size: 11px; color: #555555; text-transform: uppercase;">' . esc_html__( 'Orders', 'burst-mainwp' ) . '</span></td>'
+			. '</tr>'
+			. '</tbody>'
+			. '</table>'
+			. '<h2 style="color: #222222; font-size: 18px; font-weight: 600; border-bottom: 2px solid #eee; padding-bottom: 8px; margin: 0 0 16px 0;">' . esc_html__( 'Top Pages', 'burst-mainwp' ) . '</h2>'
+			. '<div style="margin-bottom: 28px; color: #222222;">[burst.top.pages]</div>'
+			. '<h2 style="color: #222222; font-size: 18px; font-weight: 600; border-bottom: 2px solid #eee; padding-bottom: 8px; margin: 0 0 16px 0;">' . esc_html__( 'Top Referrers', 'burst-mainwp' ) . '</h2>'
+			. '<div style="margin-bottom: 28px; color: #222222;">[burst.top.referrers]</div>'
+			. '<h2 style="color: #222222; font-size: 18px; font-weight: 600; border-bottom: 2px solid #eee; padding-bottom: 8px; margin: 0 0 16px 0;">' . esc_html__( 'Technology & Devices', 'burst-mainwp' ) . '</h2>'
+			. '<table style="width: 100%; border-collapse: collapse; margin-bottom: 28px;">'
+			. '<tbody>'
+			. '<tr>'
+			. '<td style="width: 50%; vertical-align: top; padding-right: 12px; color: #222222;"><h3 style="margin: 0 0 10px 0; font-size: 14px; font-weight: 600; color: #444444;">' . esc_html__( 'Devices', 'burst-mainwp' ) . '</h3><div style="color: #222222;">[burst.devices]</div></td>'
+			. '<td style="width: 50%; vertical-align: top; padding-left: 12px; color: #222222;"><h3 style="margin: 0 0 10px 0; font-size: 14px; font-weight: 600; color: #444444;">' . esc_html__( 'Browsers', 'burst-mainwp' ) . '</h3><div style="color: #222222;">[burst.browsers]</div></td>'
+			. '</tr>'
+			. '</tbody>'
+			. '</table>'
+			. '<h2 style="color: #222222; font-size: 18px; font-weight: 600; border-bottom: 2px solid #eee; padding-bottom: 8px; margin: 0 0 16px 0;">' . esc_html__( 'Ecommerce Sales Performance', 'burst-mainwp' ) . '</h2>'
+			. '<div style="margin-bottom: 28px; color: #222222;">[burst.sales]</div>'
 			. '</div>';
 	}
 
@@ -792,8 +868,8 @@ class Reports_Integration {
 	 * @return string HTML content.
 	 */
 	public function get_starter_template_footer(): string {
-		return '<div style="font-family: -apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, Helvetica, Arial, sans-serif; max-width: 800px; margin: 24px auto 0; padding: 20px; border-top: 1px solid #e0e0e0; font-size: 12px; color: #888; text-align: center;">' . "\n"
-			. esc_html__( 'Generated automatically via MainWP & Burst Statistics.', 'burst-mainwp' ) . "\n"
+		return '<div style="font-family: -apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, Helvetica, Arial, sans-serif; max-width: 800px; margin: 24px auto 0; padding: 20px; border-top: 1px solid #e0e0e0; background-color: #ffffff; font-size: 12px; color: #555555; text-align: center;">'
+			. esc_html__( 'Generated automatically via MainWP & Burst Statistics.', 'burst-mainwp' )
 			. '</div>';
 	}
 
@@ -942,17 +1018,19 @@ class Reports_Integration {
 	/**
 	 * Resolve start and end timestamps for the report being generated.
 	 *
-	 * @param mixed $report  Report object or array. Mixed: stdClass, array, or null.
-	 * @param int   $site_id MainWP child site ID.
+	 * @param mixed $report         Report object or array. Mixed: stdClass, array, or null.
+	 * @param int   $site_id        MainWP child site ID.
+	 * @param bool  $use_pro_period Whether Pro Reports' captured date override may apply.
 	 * @return array{0: int, 1: int} Normalized [date_from, date_to] Unix timestamps.
 	 */
-	private function resolve_report_date_range( mixed $report, int $site_id ): array {
+	private function resolve_report_date_range( mixed $report, int $site_id, bool $use_pro_period = true ): array {
 		$date_from = 0;
 		$date_to   = 0;
 		$report_id = $this->extract_report_id( $report );
 
 		if (
-			null !== $this->current_pro_report_period
+			$use_pro_period
+			&& null !== $this->current_pro_report_period
 			&& $this->current_pro_report_period['site_id'] === $site_id
 			&& $this->current_pro_report_period['report_id'] === $report_id
 		) {

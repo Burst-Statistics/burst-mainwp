@@ -27,7 +27,7 @@ namespace MainWP\Dashboard {
 				return new self();
 			}
 			public function get_website_by_id( $site_id ) {
-				return $GLOBALS['test_mainwp_site'];
+				return $GLOBALS['test_mainwp_site'] ?? null;
 			}
 		}
 	}
