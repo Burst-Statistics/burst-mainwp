@@ -136,7 +136,7 @@ export const SETTINGS_FIELDS: SettingsField[] = [
 		group_id: 'general',
 		type: 'checkbox',
 		label: 'Essentials mode',
-		context: 'Load a minimal tracking script without scroll depth, goals and CO₂ measurement. Smallest possible footprint.',
+		context: 'Load a minimal tracking script without scroll depth, goals and CO₂ measurement, and hide the Goals page. Smallest possible footprint.',
 		default: false
 	},
 	{
@@ -303,12 +303,31 @@ export const SETTINGS_FIELDS: SettingsField[] = [
 		default: ''
 	},
 	{
+		id: 'spam_blocking_presets',
+		menu_id: 'advanced',
+		group_id: 'tracking',
+		type: 'checkbox_group',
+		label: 'Browser and bot blocking presets',
+		context: 'Presets stay off by default so legitimate visitors are never excluded automatically. Only affects new hits.',
+		default: [],
+		options: {
+			ancient_browsers: 'Ancient browsers (pre-2022 and Internet Explorer)',
+			outdated_browsers: 'Outdated browsers (more than 2 years old)',
+			unidentified_browsers: 'Unidentified browser user agents'
+		},
+		option_descriptions: {
+			ancient_browsers: 'Blocks Internet Explorer plus Chrome, Edge and Firefox below version 100, Safari below 13 and Opera below 85. Keeps Windows 7 and 8.1 final browser versions working.',
+			outdated_browsers: 'Blocks Chrome, Edge and Firefox below version 126, Safari below 18, Opera below 110 and Internet Explorer. May exclude visitors on older devices that cannot update.',
+			unidentified_browsers: 'Blocks hits carrying a user agent that does not identify a known browser family (for example bare Mozilla/5.0 or custom scraper tokens).'
+		}
+	},
+	{
 		id: 'custom_block_rules',
 		menu_id: 'advanced',
 		group_id: 'tracking',
 		type: 'textarea',
-		label: 'Exclude requests with a specific text in the url or the referrer.',
-		context: 'Enter one string per line.',
+		label: 'Exclude requests with specific text in the URL, referrer or user agent',
+		context: 'Enter one rule or regex pattern per line.',
 		default: ''
 	},
 	{
