@@ -88,7 +88,7 @@ const AICrawlersBlock: React.FC = () => {
 	if ( isLoading ) {
 		return (
 			<>
-				<Block className="col-span-12 row-span-2 flex flex-col">
+				<Block feedbackId="ai_crawlers" className="col-span-12 row-span-2 flex flex-col">
 					<BlockHeading
 						title={ __( 'AI crawlers', 'burst-mainwp' ) }
 						subtitle={ __( 'Requests by AI bots, split by purpose', 'burst-mainwp' ) }
@@ -107,7 +107,7 @@ const AICrawlersBlock: React.FC = () => {
 	if ( summaryError && isEnabled ) {
 		return (
 			<>
-				<Block className="col-span-12 row-span-2 flex flex-col">
+				<Block feedbackId="ai_crawlers" className="col-span-12 row-span-2 flex flex-col">
 					<BlockHeading title={ __( 'AI crawlers', 'burst-mainwp' ) } />
 					<BlockContent className="flex flex-col items-start gap-4 p-6">
 						<p role="alert" className="text-sm text-text-gray">
@@ -127,7 +127,7 @@ const AICrawlersBlock: React.FC = () => {
 	if ( ! isEnabled ) {
 		return (
 			<>
-				<Block className="col-span-12 row-span-2 flex flex-col">
+				<Block feedbackId="ai_crawlers" className="col-span-12 row-span-2 flex flex-col">
 					<BlockHeading
 						title={ __( 'AI crawlers', 'burst-mainwp' ) }
 						subtitle={ __( 'Requests by AI bots, split by purpose', 'burst-mainwp' ) }
@@ -164,7 +164,7 @@ const AICrawlersBlock: React.FC = () => {
 
 	return (
 		<>
-			<Block className="col-span-12 row-span-2 flex flex-col">
+			<Block feedbackId="ai_crawlers" className="col-span-12 row-span-2 flex flex-col">
 			<BlockHeading
 				title={ __( 'AI crawlers', 'burst-mainwp' ) }
 				subtitle={ __( 'Requests by AI bots, split by purpose', 'burst-mainwp' ) }

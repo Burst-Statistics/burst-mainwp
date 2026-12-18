@@ -5,7 +5,7 @@ Tags: analytics, statistics, mainwp, burst, dashboard
 Requires at least: 6.6
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 1.3.0
+Stable tag: 1.3.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -62,6 +62,13 @@ All statistics remain on your child sites. The extension only reads and displays
 No. No external account is needed for this extension itself. A Burst Pro license, if used, is managed on the child site as usual.
 
 == Changelog ==
+
+= 1.3.1 =
+* Release date: December 18th 2026
+* New: add Burst to MainWP Pro Reports from the Report Data tab, with the Burst Statistics option.
+* Fix: a Pro Reports date range no longer changes the period of Client Reports.
+* Fix: the Client Reports preview is readable in dark mode.
+* Improvement: updated the bundled Burst dashboard app to the latest Burst release (Burst 3.7.8).
 
 = 1.3.0 =
 * Release date: December 8th 2026
