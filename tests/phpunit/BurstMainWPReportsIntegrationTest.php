@@ -209,9 +209,10 @@ class BurstMainWPReportsIntegrationTest extends TestCase {
 	}
 
 	public function test_hooks_are_registered(): void {
-		$this->assertTrue( (bool) has_filter( 'mainwp_pro_reports_custom_tokens' ) );
+		$this->assertSame( 10, has_filter( 'mainwp_pro_reports_custom_tokens', [ $this->integration, 'filter_pro_reports_tokens' ] ) );
 		$this->assertTrue( (bool) has_filter( 'mainwp_pro_reports_filter_report_content' ) );
-		$this->assertTrue( (bool) has_filter( 'mainwp_client_reports_custom_tokens' ) );
+		$this->assertSame( 10, has_filter( 'mainwp_client_reports_custom_tokens', [ $this->integration, 'filter_client_reports_tokens' ] ) );
+		$this->assertFalse( has_filter( 'mainwp_client_reports_custom_tokens', [ $this->integration, 'filter_pro_reports_tokens' ] ) );
 		$this->assertTrue( (bool) has_filter( 'mainwp_client_reports_tokens_groups' ) );
 		$this->assertTrue( (bool) has_filter( 'mainwp_client_reports_tokens_nav_top' ) );
 		$this->assertTrue( (bool) has_filter( 'mainwp_pro_reports_tokens_groups' ) );
@@ -701,9 +702,67 @@ class BurstMainWPReportsIntegrationTest extends TestCase {
 		$empty_tab_output = ob_get_clean();
 		$this->assertEmpty( $empty_tab_output );
 
+		// Client Reports pages emit high-contrast white-paper preview styles for the dark-mode preview modal.
+		$_GET['page'] = 'Extensions-Mainwp-Client-Reports-Extension';
+		$_GET['tab']  = 'report';
+
+		ob_start();
+		$this->integration->print_tinymce_token_scripts();
+		$cr_output = ob_get_clean();
+		$this->assertStringContainsString( 'burst-client-reports-preview-styles', $cr_output );
+		// Descendants inherit the preview colour without !important, so inline colours in the report still win.
+		$this->assertMatchesRegularExpression( '/#mwp-creport-preview-content span \{\s*color: inherit;\s*\}/', $cr_output );
+		$this->assertDoesNotMatchRegularExpression( '/#mwp-creport-preview-content (h[1-4]|p|li|div|th|td|span)[^{]*\{[^}]*color:[^;]*!important/', $cr_output );
+		$this->assertStringContainsString( '#mainwp-client-report-modal #mwp-creport-preview-content', $cr_output );
+		$this->assertStringContainsString( 'background-color: #ffffff', $cr_output );
+
 		unset( $_GET['page'], $_GET['tab'] );
 	}
 
+	public function test_pro_reports_captured_period_does_not_leak_to_client_reports_with_same_ids(): void {
+		$pro_report = (object) [
+			'id'        => 3,
+			'intro'     => '<p>[burst.visitors]</p>',
+			'date_from' => 1722470400, // 2024-08-01
+			'date_to'   => 1725062400, // 2024-08-31
+		];
+		$this->integration->capture_pro_reports_period(
+			'<p>[burst.visitors]</p>',
+			$pro_report,
+			[ 'id' => 5 ],
+			'2024-09-01 00:00:00',
+			'2024-09-30 23:59:59'
+		);
+
+		$client_report = (object) [
+			'id'        => 3,
+			'body'      => '<p>[burst.visitors]</p>',
+			'date_from' => 1727740800, // 2024-10-01
+			'date_to'   => 1730332800, // 2024-10-31
+		];
+		$client_result = $this->integration->filter_client_reports_tokens(
+			[],
+			$client_report,
+			[ 'id' => 5 ]
+		);
+		$this->assertSame( '2024-10-01', $client_result['[burst.startdate]'] );
+		$this->assertSame( '2024-10-31', $client_result['[burst.enddate]'] );
+
+		// Pro Reports still uses its captured September range for the same site/report IDs.
+		$pro_result = $this->integration->filter_pro_reports_tokens(
+			[],
+			$pro_report,
+			[ 'id' => 5 ],
+			'<p>[burst.visitors]</p>'
+		);
+		$this->assertSame( '2024-09-01', $pro_result['[burst.startdate]'] );
+		$this->assertSame( '2024-09-30', $pro_result['[burst.enddate]'] );
+	}
+
+	/**
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
 	public function test_maybe_seed_starter_templates_seeds_pro_reports_when_active(): void {
 		global $wpdb, $test_options;
 
@@ -765,6 +824,10 @@ class BurstMainWPReportsIntegrationTest extends TestCase {
 		}
 	}
 
+	/**
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
 	public function test_failed_pro_reports_seed_insert_is_not_retried_on_every_admin_page(): void {
 		global $wpdb, $test_options;
 

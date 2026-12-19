@@ -6,7 +6,7 @@ import {
 	DayOfWeekType,
 	FrequencyType,
 	ContentItems,
-	WeekOfMonthType, ReportLogStatus, ReportLogSeverity, BlockComponentProps
+	WeekOfMonthType, ReportLogStatus, ReportLogSeverity, BlockComponentProps, ReportFormatKey
 } from './types';
 import InsightsBlock from '@/components/Statistics/InsightsBlock';
 import CompareBlock from '@/components/Statistics/CompareBlock';
@@ -261,7 +261,8 @@ const STEPS = once( (): WizardStep[] => [
 
 const FORMATS = once( (): ReportFormat[] => [
 	{ key: 'classic', label: __( 'Classic', 'burst-mainwp' ), disabled: false, pro: false },
-	{ key: 'story', label: __( 'Story', 'burst-mainwp' ), disabled: true, pro: true }
+	{ key: 'story', label: __( 'Story', 'burst-mainwp' ), disabled: true, pro: true },
+	{ key: 'year_in_review', label: __( 'Year in review', 'burst-mainwp' ), disabled: false, pro: false }
 ]);
 
 const FREQUENCY_OPTIONS = once( () => [
@@ -355,8 +356,14 @@ export const useReportConfigStore = create( () => ({
 		frequency: FrequencyType,
 		dayOfWeek?: DayOfWeekType,
 		weekOfMonth?: WeekOfMonthType,
-		sendTime?: string
+		sendTime?: string,
+		format?: ReportFormatKey
 	): string => {
+
+		// The year in review has no schedule of its own.
+		if ( 'year_in_review' === format ) {
+			return __( 'Once a year, in January', 'burst-mainwp' );
+		}
 		if ( ! scheduled ) {
 			return __( 'No schedule', 'burst-mainwp' );
 		}
